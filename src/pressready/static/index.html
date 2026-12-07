@@ -237,7 +237,9 @@ function render() {
         </div>
         <div class="meta">${r.pages} page${r.pages === 1 ? "" : "s"} · checked in ${r.elapsed_ms} ms ·
           ink ≤ ${p.tac_limit_pct}% · bleed ${p.bleed_mm} mm · images ≥ ${p.min_dpi_warn} dpi (hard min ${p.min_dpi_error}) ·
-          <button class="dl" id="dl">download JSON</button></div>
+          <button class="dl" id="dl">download JSON</button>
+          ${r.issues.some(i => i.check === "image-resolution")
+            ? `· <button class="dl" id="fix">AI-fix low-res images → PDF</button>` : ""}</div>
       </div>
       <div class="issues">${issues}</div>
     </div>
@@ -264,6 +266,22 @@ function render() {
     seg.querySelectorAll("button").forEach(b => b.onclick = () => set(b.dataset.view));
     set("page");
   });
+  const fixBtn = $("#fix");
+  if (fixBtn) fixBtn.onclick = async () => {
+    fixBtn.disabled = true; fixBtn.textContent = "upscaling…";
+    const form = new FormData();
+    form.append("min_dpi", settings.min_dpi[0].value);
+    if (current.kind === "file") form.append("file", current.file); else form.append("sample", current.name);
+    try {
+      const res = await fetch("/api/fix", {method: "POST", body: form});
+      if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+      const fixes = JSON.parse(res.headers.get("X-PressReady-Fixes") || "[]").filter(f => !f.skipped);
+      const name = (res.headers.get("Content-Disposition").match(/filename="(.+)"/) || [])[1] || "fixed.pdf";
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(await res.blob()); a.download = name; a.click();
+      fixBtn.textContent = "fixed: " + fixes.map(f => `${f.dpi_before}→${f.dpi_after} dpi`).join(", ");
+    } catch (err) { fixBtn.textContent = "fix failed: " + err.message; }
+  };
   $("#dl").onclick = () => {
     const {previews, ...json} = lastReport;
     const a = Object.assign(document.createElement("a"), {

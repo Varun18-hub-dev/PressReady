@@ -5,7 +5,7 @@ build-backend = "scikit_build_core.build"
 [project]
 name = "pressready"
 version = "0.1.0"
-description = "Print-PDF preflight: bleed, image resolution, color space, font embedding and total ink coverage, with a C++ pixel engine."
+description = "Print-PDF preflight with a C++ pixel engine, OCR safe-zone checks and AI upscaling of low-res images."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
@@ -14,9 +14,10 @@ dependencies = ["pymupdf>=1.24", "numpy>=1.24", "opencv-python-headless>=4.8"]
 
 [project.optional-dependencies]
 ocr = ["rapidocr-onnxruntime>=1.2"]
+ai = ["onnxruntime>=1.16"]
 web = ["fastapi>=0.110", "uvicorn>=0.27", "python-multipart>=0.0.9"]
 test = ["pytest>=7", "httpx>=0.27", "fastapi>=0.110", "uvicorn>=0.27", "python-multipart>=0.0.9",
-        "rapidocr-onnxruntime>=1.2"]
+        "rapidocr-onnxruntime>=1.2", "onnxruntime>=1.16", "scikit-image>=0.21"]
 
 [project.scripts]
 pressready = "pressready.cli:main"

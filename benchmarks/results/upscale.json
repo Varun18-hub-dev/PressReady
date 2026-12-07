@@ -1,0 +1,218 @@
+[
+  {
+    "condition": "clean",
+    "set": "Set5",
+    "images": 5,
+    "method": "Bicubic",
+    "psnr": 28.64,
+    "ssim": 0.8302,
+    "seconds_per_image": 0.0
+  },
+  {
+    "condition": "clean",
+    "set": "Set5",
+    "images": 5,
+    "method": "Lanczos",
+    "psnr": 28.79,
+    "ssim": 0.8329,
+    "seconds_per_image": 0.001
+  },
+  {
+    "condition": "clean",
+    "set": "Set5",
+    "images": 5,
+    "method": "Real-ESRGAN compact (original)",
+    "psnr": 26.7,
+    "ssim": 0.832,
+    "seconds_per_image": 0.175
+  },
+  {
+    "condition": "clean",
+    "set": "Set5",
+    "images": 5,
+    "method": "PressReady (fine-tuned)",
+    "psnr": 30.82,
+    "ssim": 0.886,
+    "seconds_per_image": 0.297
+  },
+  {
+    "condition": "clean",
+    "set": "Set14",
+    "images": 14,
+    "method": "Bicubic",
+    "psnr": 26.21,
+    "ssim": 0.7306,
+    "seconds_per_image": 0.0
+  },
+  {
+    "condition": "clean",
+    "set": "Set14",
+    "images": 14,
+    "method": "Lanczos",
+    "psnr": 26.28,
+    "ssim": 0.7326,
+    "seconds_per_image": 0.003
+  },
+  {
+    "condition": "clean",
+    "set": "Set14",
+    "images": 14,
+    "method": "Real-ESRGAN compact (original)",
+    "psnr": 25.18,
+    "ssim": 0.7266,
+    "seconds_per_image": 0.39
+  },
+  {
+    "condition": "clean",
+    "set": "Set14",
+    "images": 14,
+    "method": "PressReady (fine-tuned)",
+    "psnr": 27.74,
+    "ssim": 0.7771,
+    "seconds_per_image": 0.643
+  },
+  {
+    "condition": "clean",
+    "set": "BSD100",
+    "images": 100,
+    "method": "Bicubic",
+    "psnr": 26.03,
+    "ssim": 0.6941,
+    "seconds_per_image": 0.0
+  },
+  {
+    "condition": "clean",
+    "set": "BSD100",
+    "images": 100,
+    "method": "Lanczos",
+    "psnr": 26.07,
+    "ssim": 0.6958,
+    "seconds_per_image": 0.002
+  },
+  {
+    "condition": "clean",
+    "set": "BSD100",
+    "images": 100,
+    "method": "Real-ESRGAN compact (original)",
+    "psnr": 25.44,
+    "ssim": 0.6878,
+    "seconds_per_image": 0.239
+  },
+  {
+    "condition": "clean",
+    "set": "BSD100",
+    "images": 100,
+    "method": "PressReady (fine-tuned)",
+    "psnr": 26.96,
+    "ssim": 0.7354,
+    "seconds_per_image": 0.378
+  },
+  {
+    "condition": "jpeg",
+    "set": "Set5",
+    "images": 5,
+    "method": "Bicubic",
+    "psnr": 27.58,
+    "ssim": 0.7693,
+    "seconds_per_image": 0.0
+  },
+  {
+    "condition": "jpeg",
+    "set": "Set5",
+    "images": 5,
+    "method": "Lanczos",
+    "psnr": 27.61,
+    "ssim": 0.7668,
+    "seconds_per_image": 0.002
+  },
+  {
+    "condition": "jpeg",
+    "set": "Set5",
+    "images": 5,
+    "method": "Real-ESRGAN compact (original)",
+    "psnr": 25.58,
+    "ssim": 0.7875,
+    "seconds_per_image": 0.194
+  },
+  {
+    "condition": "jpeg",
+    "set": "Set5",
+    "images": 5,
+    "method": "PressReady (fine-tuned)",
+    "psnr": 28.68,
+    "ssim": 0.8196,
+    "seconds_per_image": 0.316
+  },
+  {
+    "condition": "jpeg",
+    "set": "Set14",
+    "images": 14,
+    "method": "Bicubic",
+    "psnr": 25.56,
+    "ssim": 0.6769,
+    "seconds_per_image": 0.0
+  },
+  {
+    "condition": "jpeg",
+    "set": "Set14",
+    "images": 14,
+    "method": "Lanczos",
+    "psnr": 25.56,
+    "ssim": 0.6749,
+    "seconds_per_image": 0.002
+  },
+  {
+    "condition": "jpeg",
+    "set": "Set14",
+    "images": 14,
+    "method": "Real-ESRGAN compact (original)",
+    "psnr": 24.31,
+    "ssim": 0.6811,
+    "seconds_per_image": 0.341
+  },
+  {
+    "condition": "jpeg",
+    "set": "Set14",
+    "images": 14,
+    "method": "PressReady (fine-tuned)",
+    "psnr": 26.48,
+    "ssim": 0.7108,
+    "seconds_per_image": 0.578
+  },
+  {
+    "condition": "jpeg",
+    "set": "BSD100",
+    "images": 100,
+    "method": "Bicubic",
+    "psnr": 25.45,
+    "ssim": 0.641,
+    "seconds_per_image": 0.0
+  },
+  {
+    "condition": "jpeg",
+    "set": "BSD100",
+    "images": 100,
+    "method": "Lanczos",
+    "psnr": 25.43,
+    "ssim": 0.6393,
+    "seconds_per_image": 0.002
+  },
+  {
+    "condition": "jpeg",
+    "set": "BSD100",
+    "images": 100,
+    "method": "Real-ESRGAN compact (original)",
+    "psnr": 24.64,
+    "ssim": 0.6393,
+    "seconds_per_image": 0.233
+  },
+  {
+    "condition": "jpeg",
+    "set": "BSD100",
+    "images": 100,
+    "method": "PressReady (fine-tuned)",
+    "psnr": 25.95,
+    "ssim": 0.6645,
+    "seconds_per_image": 0.368
+  }
+]

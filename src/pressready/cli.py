@@ -30,8 +30,24 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--safe-margin-mm", type=float, default=d.safe_margin_mm,
                    help="keep text and QR codes this far inside the trim")
     p.add_argument("--no-ocr", action="store_true", help="skip looking for text inside images")
+    p.add_argument("--fix", type=Path, metavar="OUT.pdf",
+                   help="AI-upscale low-res images, save the fixed PDF here, then check it")
     p.add_argument("--no-color", action="store_true")
     return p
+
+
+def _fix(src: Path, out: Path, profile: Profile) -> None:
+    import pymupdf
+
+    from . import upscale
+
+    doc = pymupdf.open(src)
+    for f in upscale.fix_low_res(doc, below_dpi=profile.min_dpi_warn, target_dpi=profile.min_dpi_warn):
+        what = f"skipped ({f.skipped})" if f.skipped else f"{f.dpi_before} → {f.dpi_after} dpi " \
+            f"({f.pixels_before[0]}×{f.pixels_before[1]} → {f.pixels_after[0]}×{f.pixels_after[1]} px)"
+        print(f"FIX   p{f.page:<3} image-resolution  AI upscale: {what}")
+    doc.save(out, garbage=3, deflate=True)
+    print(f"Saved {out}; checking the fixed file:\n")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -39,6 +55,13 @@ def main(argv: list[str] | None = None) -> int:
     profile = Profile(bleed_mm=args.bleed_mm, min_dpi_warn=args.min_dpi, min_dpi_error=args.error_dpi,
                       tac_limit_pct=args.tac_limit, raster_dpi=args.raster_dpi,
                       safe_margin_mm=args.safe_margin_mm, ocr=not args.no_ocr)
+    if args.fix:
+        try:
+            _fix(args.pdf, args.fix, profile)
+        except Exception as exc:
+            print(f"pressready: cannot fix {args.pdf}: {exc}", file=sys.stderr)
+            return 3
+        args.pdf = args.fix
     try:
         rep = preflight(args.pdf, profile)
     except Exception as exc:  # unreadable or not a PDF

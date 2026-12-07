@@ -13,9 +13,9 @@ from functools import lru_cache
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 
-from . import __version__, ink, samples
+from . import __version__, ink, samples, upscale
 from .checks import Profile, Report, preflight
 from .report import _png, annotate_page, cmyk_to_rgb, screened_preview, tac_heatmap
 
@@ -112,6 +112,36 @@ def preflight_sample(
         raise HTTPException(404, "Unknown sample.")
     profile = _profile(tac_limit, bleed_mm, min_dpi, error_dpi, safe_margin_mm)
     return _run(_sample_dir() / f"{name}.pdf", f"{name}.pdf", profile)
+
+
+@app.post("/api/fix")
+def fix_images(file: UploadFile | None = File(None), sample: str = Form(""),
+               min_dpi: float = Form(300)) -> Response:
+    """AI-upscale every image placed below `min_dpi` and return the fixed PDF."""
+    import json
+
+    import pymupdf
+
+    if not upscale.available():
+        raise HTTPException(501, "AI upscaling is not installed on this server (pip install pressready[ai]).")
+    if file is not None:
+        data = file.file.read(MAX_UPLOAD_MB * 1024 * 1024 + 1)
+        if len(data) > MAX_UPLOAD_MB * 1024 * 1024 or not data.startswith(b"%PDF"):
+            raise HTTPException(400, "Send a PDF under 50 MB.")
+        name = file.filename or "upload.pdf"
+    elif sample in ("good_job", "bad_job"):
+        data, name = (_sample_dir() / f"{sample}.pdf").read_bytes(), f"{sample}.pdf"
+    else:
+        raise HTTPException(400, "Send a file or a sample name.")
+    doc = pymupdf.open(stream=data, filetype="pdf")
+    fixes = upscale.fix_low_res(doc, below_dpi=min_dpi, target_dpi=min_dpi)
+    out = doc.tobytes(garbage=3, deflate=True)
+    summary = [{"page": f.page, "dpi_before": f.dpi_before, "dpi_after": f.dpi_after, "skipped": f.skipped}
+               for f in fixes]
+    stem = name[:-4] if name.lower().endswith(".pdf") else name
+    return Response(out, media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="{stem}_fixed.pdf"',
+        "X-PressReady-Fixes": json.dumps(summary)})
 
 
 def main() -> None:
