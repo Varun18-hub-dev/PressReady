@@ -1,0 +1,56 @@
+[
+  {
+    "ocr": false,
+    "pages": 60,
+    "seconds_per_page": 0.41,
+    "recall": 0.599,
+    "precision": 0.993,
+    "status_correct": 0.986,
+    "per_kind": {
+      "text": {
+        "recall": 1.0,
+        "at_risk_items": 90,
+        "safe_items_flagged": 0
+      },
+      "image-text": {
+        "recall": 0.01,
+        "at_risk_items": 96,
+        "safe_items_flagged": 1
+      },
+      "qr": {
+        "recall": 1.0,
+        "at_risk_items": 51,
+        "safe_items_flagged": 0
+      }
+    },
+    "flags": 141,
+    "wrong_flags": 1
+  },
+  {
+    "ocr": true,
+    "pages": 60,
+    "seconds_per_page": 3.45,
+    "recall": 0.992,
+    "precision": 0.996,
+    "status_correct": 0.966,
+    "per_kind": {
+      "text": {
+        "recall": 1.0,
+        "at_risk_items": 90,
+        "safe_items_flagged": 0
+      },
+      "image-text": {
+        "recall": 0.979,
+        "at_risk_items": 96,
+        "safe_items_flagged": 1
+      },
+      "qr": {
+        "recall": 1.0,
+        "at_risk_items": 51,
+        "safe_items_flagged": 0
+      }
+    },
+    "flags": 283,
+    "wrong_flags": 1
+  }
+]

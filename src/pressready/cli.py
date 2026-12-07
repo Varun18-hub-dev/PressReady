@@ -27,6 +27,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--error-dpi", type=float, default=d.min_dpi_error, help="hard minimum image resolution")
     p.add_argument("--tac-limit", type=float, default=d.tac_limit_pct, help="max total ink, percent")
     p.add_argument("--raster-dpi", type=int, default=d.raster_dpi, help="resolution for ink analysis")
+    p.add_argument("--safe-margin-mm", type=float, default=d.safe_margin_mm,
+                   help="keep text and QR codes this far inside the trim")
+    p.add_argument("--no-ocr", action="store_true", help="skip looking for text inside images")
     p.add_argument("--no-color", action="store_true")
     return p
 
@@ -34,7 +37,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     profile = Profile(bleed_mm=args.bleed_mm, min_dpi_warn=args.min_dpi, min_dpi_error=args.error_dpi,
-                      tac_limit_pct=args.tac_limit, raster_dpi=args.raster_dpi)
+                      tac_limit_pct=args.tac_limit, raster_dpi=args.raster_dpi,
+                      safe_margin_mm=args.safe_margin_mm, ocr=not args.no_ocr)
     try:
         rep = preflight(args.pdf, profile)
     except Exception as exc:  # unreadable or not a PDF

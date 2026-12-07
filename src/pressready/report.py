@@ -32,6 +32,23 @@ def cmyk_to_rgb(cmyk: np.ndarray) -> np.ndarray:
     return (rgb * 255).round().astype(np.uint8)
 
 
+SAFE_COLOURS = {"error": (220, 38, 38), "warn": (217, 119, 6)}
+
+
+def annotate_page(rgb: np.ndarray, issues, page_no: int, dpi: int) -> np.ndarray:
+    """Outline content flagged by the safe-zone check (red = will be cut, amber = too close)."""
+    import cv2
+
+    out = np.ascontiguousarray(rgb).copy()
+    k = dpi / 72.0
+    for i in issues:
+        if i.check != "safe-zone" or i.page != page_no or "bbox_pt" not in i.detail:
+            continue
+        x0, y0, x1, y1 = (int(round(v * k)) for v in i.detail["bbox_pt"])
+        cv2.rectangle(out, (x0 - 2, y0 - 2), (x1 + 2, y1 + 2), SAFE_COLOURS[i.severity.value], 2)
+    return out
+
+
 def tac_heatmap(tac: np.ndarray, limit: float) -> np.ndarray:
     """Grey ramp for coverage under the limit, solid red where it is exceeded."""
     shade = (255 - np.clip(tac / limit, 0, 1) * 160).astype(np.uint8)
@@ -64,13 +81,13 @@ code{font-size:12px;color:#59636e}
 """
 
 
-def _page_block(p: PageInk, limit: float) -> str:
+def _page_block(p: PageInk, limit: float, page_img: np.ndarray | None = None) -> str:
     return f"""
 <div class="card"><h3 style="margin-top:0">Page {p.page}
   <span style="font-weight:400;color:#59636e">· max ink {p.max_pct:.0f}% · mean {p.mean_pct:.0f}%
   · {p.over_fraction:.1%} over limit</span></h3>
 <div class="pages">
-  <figure><img alt="page preview" src="{_png(cmyk_to_rgb(p.cmyk))}"><figcaption>Page (CMYK raster)</figcaption></figure>
+  <figure><img alt="page preview" src="{_png(page_img if page_img is not None else cmyk_to_rgb(p.cmyk))}"><figcaption>Page (CMYK raster)</figcaption></figure>
   <figure><img alt="ink heatmap" src="{_png(tac_heatmap(p.tac_map, limit))}"><figcaption>Ink coverage · red = over {limit:.0f}%</figcaption></figure>
   <figure><img alt="screened preview" src="{_png(screened_preview(p.cmyk))}"><figcaption>Screened preview (Floyd–Steinberg, per separation)</figcaption></figure>
 </div></div>"""
@@ -85,7 +102,9 @@ def to_html(report: Report) -> str:
         for i in d["issues"]
     ) or "<tr><td colspan=4>No issues found.</td></tr>"
     prof = report.profile
-    pages = "".join(_page_block(p, prof.tac_limit_pct) for p in report.ink)
+    pages = "".join(
+        _page_block(p, prof.tac_limit_pct, annotate_page(cmyk_to_rgb(p.cmyk), report.issues, p.page, prof.raster_dpi))
+        for p in report.ink)
     return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Preflight · {html.escape(report.file)}</title><style>{_CSS}</style></head><body><main>

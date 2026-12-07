@@ -43,6 +43,31 @@ def _embedded_text(page: pymupdf.Page, pos, text: str, size: float, color) -> No
     tw.write_text(page)
 
 
+def _raster_text(page: pymupdf.Page, rect: pymupdf.Rect, text: str) -> None:
+    """Text baked into an image (as in a pasted banner or a scanned flyer): invisible to the text layer."""
+    import cv2
+
+    w, h = int(rect.width / 72 * 320), int(rect.height / 72 * 320)           # comfortably above 300 dpi
+    img = np.full((h, w, 3), (25, 40, 90), np.uint8)
+    scale = 1.0
+    while cv2.getTextSize(text, cv2.FONT_HERSHEY_DUPLEX, scale, 3)[0][0] < w * 0.95:
+        scale += 0.1
+    tw, th = cv2.getTextSize(text, cv2.FONT_HERSHEY_DUPLEX, scale, 3)[0]
+    cv2.putText(img, text, ((w - tw) // 2, (h + th) // 2), cv2.FONT_HERSHEY_DUPLEX, scale, (255, 255, 255), 3,
+                cv2.LINE_AA)
+    page.insert_image(rect, pixmap=pymupdf.Pixmap(pymupdf.csRGB, w, h, img.tobytes(), 0))
+
+
+def _qr(page: pymupdf.Page, rect: pymupdf.Rect, data: str) -> None:
+    import cv2
+
+    code = cv2.QRCodeEncoder.create().encode(data)                            # modules incl. quiet zone
+    size = int(rect.width / 72 * 320)
+    img = cv2.resize(code, (size, size), interpolation=cv2.INTER_NEAREST)
+    img = np.repeat(img[..., None], 3, axis=2)
+    page.insert_image(rect, pixmap=pymupdf.Pixmap(pymupdf.csRGB, size, size, img.tobytes(), 0))
+
+
 def make_good(path: Path) -> Path:
     doc = pymupdf.open()
     page = _page_with_bleed(doc, bleed_mm=3)
@@ -72,6 +97,13 @@ def make_bad(path: Path) -> Path:
     p2 = _page_with_bleed(doc, bleed_mm=1)
     p2.draw_rect(p2.mediabox, fill=(0.0, 0.2, 0.9, 0.0), color=None)
     _embedded_text(p2, (25 * MM, 40 * MM), "Back cover", 28, (0, 0, 0, 1))
+    b = 1 * MM
+    # Safe-zone mistakes: a footer line 2 mm from the trim, a banner whose baked-in text
+    # runs past the trim, and a QR code inside the 3 mm margin.
+    _embedded_text(p2, (b + 25 * MM, b + 297 * MM - 2.6 * MM), "www.example-shop.com  |  Offer valid till 31 Dec", 10,
+                   (0, 0, 0, 1))
+    _raster_text(p2, pymupdf.Rect(b + 150 * MM, b + 120 * MM, b + 213 * MM, b + 135 * MM), "CALL 080 4455 6677")
+    _qr(p2, pymupdf.Rect(b + 188.5 * MM, b + 272.5 * MM, b + 209.8 * MM, b + 293.8 * MM), "https://example.com/menu")
 
     doc.subset_fonts()
     doc.save(path, garbage=3, deflate=True)

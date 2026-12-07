@@ -94,7 +94,7 @@ main{min-width:0}
       <b>Drop a PDF here</b><span>or click to choose · up to 50 MB</span>
     </div>
     <input type="file" id="file" accept="application/pdf,.pdf" hidden>
-    <button class="btn" data-sample="bad_job">Try a broken job<small>Low-res RGB images, missing font, 400% ink, no bleed</small></button>
+    <button class="btn" data-sample="bad_job">Try a broken job<small>Low-res RGB images, missing font, 400% ink, no bleed, text at the cut</small></button>
     <button class="btn" data-sample="good_job">Try a print-ready job<small>CMYK, embedded fonts, 3 mm bleed</small></button>
   </div>
 
@@ -104,6 +104,8 @@ main{min-width:0}
       <input type="range" id="tac_limit" min="200" max="400" step="10" value="300"></label>
     <label class="field"><span>Bleed required <output id="o_bleed"></output></span>
       <input type="range" id="bleed_mm" min="0" max="10" step="0.5" value="3"></label>
+    <label class="field"><span>Safe zone inside the trim <output id="o_safe"></output></span>
+      <input type="range" id="safe_margin_mm" min="0" max="10" step="0.5" value="3"></label>
     <label class="field"><span>Recommended image resolution <output id="o_min"></output></span>
       <input type="range" id="min_dpi" min="100" max="600" step="25" value="300"></label>
     <label class="field"><span>Hard minimum resolution <output id="o_err"></output></span>
@@ -122,6 +124,7 @@ main{min-width:0}
       <div><b>Color space</b>RGB images that will shift in CMYK</div>
       <div><b>Fonts</b>Every font embedded</div>
       <div><b>Ink coverage</b>C+M+Y+K per pixel vs. press limit</div>
+      <div><b>Safe zone</b>Text (even inside images, via OCR) and QR codes clear of the cut</div>
     </div>
   </div>
 </main>
@@ -134,6 +137,7 @@ const main = $("#main");
 const settings = {
   tac_limit: [$("#tac_limit"), $("#o_tac"), v => v + "%"],
   bleed_mm: [$("#bleed_mm"), $("#o_bleed"), v => v + " mm"],
+  safe_margin_mm: [$("#safe_margin_mm"), $("#o_safe"), v => v + " mm"],
   min_dpi: [$("#min_dpi"), $("#o_min"), v => v + " dpi"],
   error_dpi: [$("#error_dpi"), $("#o_err"), v => v + " dpi"],
 };

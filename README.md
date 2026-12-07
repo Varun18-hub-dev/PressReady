@@ -1,6 +1,6 @@
 # PressReady
 
-**Preflight print PDFs before they reach the press.** PressReady checks a PDF for the problems that make a print shop hold a job (missing bleed, low-resolution or RGB images, non-embedded fonts, too much ink) and writes a visual report. The pixel analysis runs in a small C++ engine exposed to Python with pybind11.
+**Preflight print PDFs before they reach the press.** PressReady checks a PDF for the problems that make a print shop hold a job (missing bleed, low-resolution or RGB images, non-embedded fonts, too much ink, text or QR codes that will be cut off) and writes a visual report. The pixel analysis runs in a small C++ engine exposed to Python with pybind11.
 
 ![PressReady web UI checking a job with prepress errors](docs/web-ui.png)
 
@@ -13,6 +13,7 @@
 | **Image color space** | Colors shift when RGB is converted to CMYK at the RIP | Color space of every placed image |
 | **Font embedding** | The press substitutes a different font, so text reflows | Every font on every page; Type 3 is skipped because its glyphs are drawn in the PDF itself |
 | **Total ink coverage (TAC)** | Ink doesn't dry, sheets set off and stick | Page rendered to a CMYK raster; C++ sums C+M+Y+K per pixel and compares it to the press limit (default 300%) |
+| **Safe zone** | The guillotine is ±1 mm accurate, so a phone number or QR code near the trim gets cut | Text from the PDF text layer, **text inside images found with OCR**, and QR codes found with OpenCV; each is measured against the trim line and the safe margin (default 3 mm) |
 
 Each finding is an **error** (hold the job) or a **warning** (operator should look). Thresholds come from a `Profile`, so a newspaper press (TAC 240%) and a coated sheet-fed press (TAC 300–340%) are both one flag away.
 
@@ -29,11 +30,16 @@ ERROR p1   fonts             Font 'Helvetica' is not embedded; the press will su
 ERROR p1   image-resolution  Image at 38 dpi effective (minimum 150).
 ERROR p1   ink-coverage      Ink coverage reaches 400% (limit 300%) on 35.3% of the page.
 ERROR p2   bleed             Bleed is 1.0 mm; press needs 3.0 mm.
+ERROR p2   safe-zone         Text inside an image “CALL 080 4455 6677” crosses the trim line by 1.0 mm and will be cut.
 WARN  p1   bleed             No TrimBox: the finished size is undefined, so bleed cannot be verified.
 WARN  p1   image-colorspace  RGB image: it will be converted to CMYK at print time and colors may shift.
 WARN  p1   image-colorspace  RGB image: it will be converted to CMYK at print time and colors may shift.
 WARN  p1   image-resolution  Image at 169 dpi effective (recommended 300).
-FAIL: bad_job.pdf — 4 error(s), 4 warning(s) [2 page(s), engine c++]
+WARN  p2   image-colorspace  RGB image: it will be converted to CMYK at print time and colors may shift.
+WARN  p2   image-colorspace  RGB image: it will be converted to CMYK at print time and colors may shift.
+WARN  p2   safe-zone         Text “www.example-shop.com  |  Offer valid till 31 Dec” is 1.7 mm from the trim (keep it 3 mm inside).
+WARN  p2   safe-zone         QR code is 1.2 mm from the trim (keep it 3 mm inside).
+FAIL: bad_job.pdf — 5 error(s), 8 warning(s) [2 page(s), engine c++]
 ```
 
 ### Web UI
@@ -65,6 +71,7 @@ print(report.status, [i.message for i in report.errors])
 
 ```
 PDF ──► PyMuPDF ──┬─► document structure ──► bleed · images · fonts checks ──┐
+                  ├─► text layer + image crops ──► OCR · QR ──► safe zone ──┤
                   │                                                        ├─► Report ─► terminal · JSON · HTML · web UI
                   └─► CMYK raster (H×W×4) ──► C++ inkcore ──► TAC stats ───┘
                                                    └──► Floyd–Steinberg screening ──► preview
@@ -72,9 +79,30 @@ PDF ──► PyMuPDF ──┬─► document structure ──► bleed · imag
 
 * **`cpp/inkcore.cpp`** has two kernels. `tac_analyze` makes one pass over the raster for the per-pixel ink map, max, mean and over-limit count. `halftone_fs` does serpentine Floyd–Steinberg error diffusion per separation, which is the step where a RIP turns continuous tone into printable dots. Both take NumPy arrays without copying and release the GIL.
 * **`src/pressready/ink.py`** loads the C++ module and keeps NumPy and pure-Python reference versions of both kernels. The tests check that C++ matches them exactly.
+* **`src/pressready/safezone.py`** finds text (text layer + OCR on images) and QR codes and measures each against the trim.
 * **`src/pressready/checks.py`** holds the checks, the `Profile` thresholds and the `Report` model.
 * **`src/pressready/web.py`** + **`static/index.html`** make up the web UI: a FastAPI backend and one dependency-free page.
 * **`src/pressready/report.py`** renders JSON and one self-contained HTML page with three views per page: the page, the ink heatmap, and the screened preview.
+
+### Safe-zone check (OCR)
+
+Most preflight tools only see live text. In real jobs a lot of text is baked into images: a banner with a phone number, a logo with a slogan, a scanned flyer. PressReady renders each placed image, runs OCR on it ([RapidOCR](https://github.com/RapidAI/RapidOCR): DBNet detection + CRNN recognition, ONNX models, fully offline, CPU only), merges words into lines and maps each box back to page coordinates. QR codes are found with OpenCV on the full page and on each image crop. Every item is then labelled **safe**, **too close** (warning) or **will be cut** (error), and outlined on the page preview.
+
+OCR is optional: `pip install pressready[ocr]`. Without it the check still covers live text and QR codes, and the report says that text inside images wasn't checked. `--no-ocr` turns it off, and `--safe-margin-mm` changes the margin.
+
+**Evaluation.** `benchmarks/safezone_benchmark.py` generates pages with known ground truth: A4 with 3 mm bleed, text-free distractor photos, and 5–7 items each (live text, text inside images, QR codes) placed safe, 0.8–2 mm from the trim, or 1–2.5 mm past it. Results on 60 held-out pages (seed 2026, 237 at-risk items):
+
+| | Rules only | Rules + OCR |
+|---|---|---|
+| At-risk items caught (recall) | 60% | **99%** |
+| &nbsp;&nbsp;vector text | 100% | 100% |
+| &nbsp;&nbsp;text inside images | 1% | **98%** |
+| &nbsp;&nbsp;QR codes | 100% | 100% |
+| Flags that are correct (precision) | 99% | 100% |
+| Cut vs too-close labelled correctly | 99% | 97% |
+| Time per page (2-core CPU) | 0.41 s | 3.45 s |
+
+How I got there, honestly: the first run on the test seed gave 78% recall with OCR. I then debugged only on a separate dev seed (7): OCR missed text touching the image edge and dropped short words at the ends of lines, so crops are now padded and lines are extended along their ink. The test seed was run again after those fixes, and once more after clamping OCR boxes to their image (padding had let them spill past it), which only changed the cut/too-close labelling (93% → 97%). Remaining weak spot: OCR boxes are a little looser than the true text, so text 0.8–1 mm from the trim is sometimes measured as just past it. The pages are synthetic (printed fonts, clean backgrounds), so real artwork with script fonts or busy photos will do worse.
 
 ### Performance
 
@@ -94,7 +122,7 @@ NumPy is already vectorized, so C++ wins on TAC by doing everything in one pass 
 pip install .[test] && pytest -q
 ```
 
-There are 21 tests. They check that the C++ kernels match the references (bit-exact for halftoning), that halftoning preserves tone, and that each check catches its problem in the generated sample jobs, including exact effective-dpi values. They also cover profile thresholds, report rendering, CLI exit codes, and the web API (uploads, samples, settings, rejecting bad input). CI builds the extension and runs everything on Ubuntu and Windows with Python 3.11 and 3.12.
+There are 30 tests. They check that the C++ kernels match the references (bit-exact for halftoning), that halftoning preserves tone, and that each check catches its problem in the generated sample jobs, including exact effective-dpi values, and that the safe-zone check finds text inside images only when OCR is on. They also cover profile thresholds, report rendering, CLI exit codes, and the web API (uploads, samples, settings, rejecting bad input). CI builds the extension and runs everything on Ubuntu and Windows with Python 3.11 and 3.12.
 
 ## Limitations
 

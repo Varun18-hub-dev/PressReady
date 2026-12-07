@@ -17,7 +17,7 @@ from fastapi.responses import HTMLResponse
 
 from . import __version__, ink, samples
 from .checks import Profile, Report, preflight
-from .report import _png, cmyk_to_rgb, screened_preview, tac_heatmap
+from .report import _png, annotate_page, cmyk_to_rgb, screened_preview, tac_heatmap
 
 MAX_UPLOAD_MB = 50
 STATIC = Path(__file__).parent / "static"
@@ -25,10 +25,13 @@ STATIC = Path(__file__).parent / "static"
 app = FastAPI(title="PressReady", version=__version__)
 
 
-def _profile(tac_limit: float, bleed_mm: float, min_dpi: float, error_dpi: float) -> Profile:
-    if not (100 <= tac_limit <= 400 and 0 <= bleed_mm <= 20 and 0 < error_dpi <= min_dpi <= 2400):
+def _profile(tac_limit: float, bleed_mm: float, min_dpi: float, error_dpi: float,
+             safe_margin_mm: float = 3.0) -> Profile:
+    if not (100 <= tac_limit <= 400 and 0 <= bleed_mm <= 20 and 0 < error_dpi <= min_dpi <= 2400
+            and 0 <= safe_margin_mm <= 20):
         raise HTTPException(422, "Settings out of range.")
-    return Profile(tac_limit_pct=tac_limit, bleed_mm=bleed_mm, min_dpi_warn=min_dpi, min_dpi_error=error_dpi)
+    return Profile(tac_limit_pct=tac_limit, bleed_mm=bleed_mm, min_dpi_warn=min_dpi, min_dpi_error=error_dpi,
+                   safe_margin_mm=safe_margin_mm)
 
 
 def _payload(report: Report, seconds: float) -> dict:
@@ -38,7 +41,7 @@ def _payload(report: Report, seconds: float) -> dict:
     data["previews"] = [
         {
             "page": p.page,
-            "page_png": _png(cmyk_to_rgb(p.cmyk)),
+            "page_png": _png(annotate_page(cmyk_to_rgb(p.cmyk), report.issues, p.page, report.profile.raster_dpi)),
             "ink_png": _png(tac_heatmap(p.tac_map, limit)),
             "screen_png": _png(screened_preview(p.cmyk)),
         }
@@ -82,8 +85,9 @@ def preflight_upload(
     bleed_mm: float = Form(3),
     min_dpi: float = Form(300),
     error_dpi: float = Form(150),
+    safe_margin_mm: float = Form(3),
 ) -> dict:
-    profile = _profile(tac_limit, bleed_mm, min_dpi, error_dpi)
+    profile = _profile(tac_limit, bleed_mm, min_dpi, error_dpi, safe_margin_mm)
     data = file.file.read(MAX_UPLOAD_MB * 1024 * 1024 + 1)
     if len(data) > MAX_UPLOAD_MB * 1024 * 1024:
         raise HTTPException(413, f"File is larger than {MAX_UPLOAD_MB} MB.")
@@ -102,10 +106,11 @@ def preflight_sample(
     bleed_mm: float = Form(3),
     min_dpi: float = Form(300),
     error_dpi: float = Form(150),
+    safe_margin_mm: float = Form(3),
 ) -> dict:
     if name not in ("good_job", "bad_job"):
         raise HTTPException(404, "Unknown sample.")
-    profile = _profile(tac_limit, bleed_mm, min_dpi, error_dpi)
+    profile = _profile(tac_limit, bleed_mm, min_dpi, error_dpi, safe_margin_mm)
     return _run(_sample_dir() / f"{name}.pdf", f"{name}.pdf", profile)
 
 

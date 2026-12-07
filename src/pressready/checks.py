@@ -19,7 +19,7 @@ from pathlib import Path
 import numpy as np
 import pymupdf
 
-from . import ink
+from . import ink, safezone
 
 PT_PER_MM = 72 / 25.4
 BLEED_TOLERANCE_MM = 0.05
@@ -43,6 +43,8 @@ class Profile:
     tac_error_fraction: float = 0.01   # >1% of the page over the limit is an error
     raster_dpi: int = 72               # resolution used for ink analysis
     rgb_images: Severity = Severity.WARN
+    safe_margin_mm: float = 3.0        # keep text and codes this far inside the trim
+    ocr: bool = True                   # look for text inside images (needs pressready[ocr])
 
 
 @dataclass
@@ -197,6 +199,29 @@ def check_ink(page: pymupdf.Page, profile: Profile) -> tuple[list[Issue], PageIn
 
 # ------------------------------------------------------------------ driver
 
+def check_safe_zone(doc: pymupdf.Document, page: pymupdf.Page, profile: Profile) -> list[Issue]:
+    pno = page.number + 1
+    trim = safezone.trim_box(doc, page)
+    issues = []
+    for item in safezone.find_items(page, use_ocr=profile.ocr):
+        where = safezone.place(item.rect, trim, profile.safe_margin_mm)
+        if where.status == "safe":
+            continue
+        what = {"text": "Text", "image-text": "Text inside an image", "qr": "QR code"}[item.kind]
+        label = f" \u201c{item.label}\u201d" if item.kind != "qr" else ""
+        detail = {"kind": item.kind, "found_by": item.source, "distance_mm": round(where.distance_mm, 1),
+                  "bbox_pt": [round(v, 1) for v in item.rect]}
+        if where.status == "cut":
+            issues.append(Issue(Severity.ERROR, "safe-zone", pno,
+                                f"{what}{label} crosses the trim line by {-where.distance_mm:.1f} mm and will be cut.",
+                                detail))
+        else:
+            issues.append(Issue(Severity.WARN, "safe-zone", pno,
+                                f"{what}{label} is {where.distance_mm:.1f} mm from the trim "
+                                f"(keep it {profile.safe_margin_mm:.0f} mm inside).", detail))
+    return issues
+
+
 def preflight(path: str | Path, profile: Profile | None = None) -> Report:
     profile = profile or Profile()
     path = Path(path)
@@ -207,9 +232,13 @@ def preflight(path: str | Path, profile: Profile | None = None) -> Report:
             report.issues += check_bleed(doc, page, profile)
             report.issues += check_images(doc, page, profile)
             report.issues += check_fonts(doc, page, seen_fonts)
+            report.issues += check_safe_zone(doc, page, profile)
             ink_issues, page_ink = check_ink(page, profile)
             report.issues += ink_issues
             report.ink.append(page_ink)
+        if profile.ocr and not safezone.ocr_available():
+            report.issues.append(Issue(Severity.INFO, "safe-zone", None,
+                                       "Text inside images was not checked: install pressready[ocr]."))
     order = {Severity.ERROR: 0, Severity.WARN: 1, Severity.INFO: 2}
     report.issues.sort(key=lambda i: (order[i.severity], i.page or 0, i.check))
     return report
