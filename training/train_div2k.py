@@ -1,4 +1,4 @@
-"""GPU fine-tune of Real-ESRGAN compact x4 for fidelity (L1) on DIV2K train; model selection on DIV2K valid;
+"""GPU training of Real-ESRGAN compact (x4 fine-tune, or x2 with SCALE=2) for fidelity (L1) on DIV2K train; model selection on DIV2K valid;
 test on Set5/Set14/BSD100. Used on a RunPod L40S (~1 h). Run from /workspace with DIV2K_train_HR/, DIV2K_valid_HR/,
 SelfExSR/ and realesr-general-x4v3.pth next to it:  python PressReady/training/train_div2k.py
 """
@@ -10,8 +10,10 @@ import cv2, numpy as np, torch, torch.nn.functional as F
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from srvgg import SRVGGNetCompact
 
-STEPS, BATCH, P, MAX_MIN = 30000, 32, 64, 55   # P = low-res patch size; stops early after MAX_MIN minutes
+SCALE = int(os.environ.get("SCALE", "4"))
+STEPS, BATCH, P, MAX_MIN = 30000, 32, 128 // SCALE * 2, 55   # P = low-res patch; stops after MAX_MIN min
 W = os.environ.get("WORKDIR", "/workspace")
+OUT = f"{W}/ft_best.pth" if SCALE == 4 else f"{W}/ft_best_x{SCALE}.pth"
 dev = "cuda"; torch.backends.cudnn.benchmark = True
 random.seed(0); np.random.seed(0); torch.manual_seed(0)
 rd = lambda p: cv2.cvtColor(cv2.imread(p), cv2.COLOR_BGR2RGB)
@@ -25,9 +27,9 @@ assert len(train) == 800 and len(val) == 20, "DIV2K not extracted where expected
 
 
 def degrade(hr, jpeg=None):
-    h, w = hr.shape[0] // 4 * 4, hr.shape[1] // 4 * 4
+    h, w = hr.shape[0] // SCALE * SCALE, hr.shape[1] // SCALE * SCALE
     hr = hr[:h, :w]
-    lr = cv2.resize(hr, (w // 4, h // 4), interpolation=cv2.INTER_AREA)
+    lr = cv2.resize(hr, (w // SCALE, h // SCALE), interpolation=cv2.INTER_AREA)
     if jpeg:
         enc = cv2.imencode(".jpg", cv2.cvtColor(lr, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, jpeg])[1]
         lr = cv2.cvtColor(cv2.imdecode(enc, cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)
@@ -41,7 +43,7 @@ class Patches(torch.utils.data.Dataset):
     def __getitem__(self, i):
         r = random.Random(i)
         img = train[r.randrange(len(train))]
-        S = P * 4
+        S = P * SCALE
         y, x = r.randrange(img.shape[0] - S), r.randrange(img.shape[1] - S)
         hr = img[y:y + S, x:x + S]
         if r.random() < .5: hr = hr[:, ::-1]
@@ -70,14 +72,18 @@ def evaluate(m, imgs, jpeg=None, crop=None):
     return float(np.mean(out))
 
 
-m = SRVGGNetCompact().to(dev)
+m = SRVGGNetCompact(upscale=SCALE).to(dev)
 sd = torch.load(f"{W}/realesr-general-x4v3.pth", map_location=dev, weights_only=True)
-m.load_state_dict(sd.get("params", sd))
+sd = sd.get("params", sd)
+if SCALE != 4:  # reuse every layer except the last one, whose output channels depend on the scale
+    last = max(int(k.split(".")[1]) for k in sd if k.startswith("body.") and sd[k].dim() == 4)
+    sd = {k: v for k, v in sd.items() if not k.startswith(f"body.{last}.")}
+print("loaded", m.load_state_dict(sd, strict=False), flush=True)
 opt = torch.optim.Adam(m.parameters(), lr=2e-4)
 sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, STEPS, eta_min=1e-6)
 val_score = lambda: (evaluate(m, val, None, 768) + evaluate(m, val, 75, 768)) / 2
 best = val_score()
-torch.save(m.state_dict(), f"{W}/ft_best.pth")
+torch.save(m.state_dict(), OUT)
 print(f"start  val PSNR {best:.2f} dB (pretrained)", flush=True)
 dl = iter(torch.utils.data.DataLoader(Patches(), batch_size=BATCH, num_workers=12, persistent_workers=True))
 t0 = time.time(); run = 0.0
@@ -95,15 +101,25 @@ for it in range(1, STEPS + 1):
     if it % 2000 == 0 or it == STEPS or el > MAX_MIN:
         v = val_score(); tag = ""
         if v > best:
-            best = v; torch.save(m.state_dict(), f"{W}/ft_best.pth"); tag = "  <- best, saved"
+            best = v; torch.save(m.state_dict(), OUT); tag = "  <- best, saved"
         print(f"          val PSNR {v:.2f} dB{tag}", flush=True)
     if el > MAX_MIN:
         print("time budget reached, stopping", flush=True)
         break
 
-m.load_state_dict(torch.load(f"{W}/ft_best.pth", weights_only=True))
-print("\nTEST (never used for training or selection)   clean / JPEG q75", flush=True)
+m.load_state_dict(torch.load(OUT, weights_only=True))
+print(f"\nTEST x{SCALE} (never used for training or selection)   clean / JPEG q75   [bicubic]", flush=True)
 for s in ["Set5", "Set14", "BSD100"]:
     imgs = [rd(p) for p in sorted(glob.glob(f"{W}/SelfExSR/data/{s}/image_SRF_4/*HR.png"))]
-    print(f"{s:7} n={len(imgs):3}   {evaluate(m, imgs):.2f} / {evaluate(m, imgs, 75):.2f} dB", flush=True)
-print(f"done -> {W}/ft_best.pth", flush=True)
+    bic = []
+    for q in (None, 75):
+        v = []
+        for img in imgs:
+            lr, hr = degrade(img, q)
+            up = cv2.resize(lr, (hr.shape[1], hr.shape[0]), interpolation=cv2.INTER_CUBIC)
+            t = lambda a: torch.from_numpy(a).permute(2, 0, 1)[None].float().to(dev) / 255
+            v.append(y_psnr(t(up), t(hr)))
+        bic.append(np.mean(v))
+    print(f"{s:7} n={len(imgs):3}   {evaluate(m, imgs):.2f} / {evaluate(m, imgs, 75):.2f} dB   "
+          f"[{bic[0]:.2f} / {bic[1]:.2f}]", flush=True)
+print(f"done -> {OUT}", flush=True)
