@@ -1,0 +1,164 @@
+[
+  {
+    "condition": "clean",
+    "set": "Set5",
+    "images": 5,
+    "method": "Bicubic",
+    "psnr": 34.16,
+    "ssim": 0.9422,
+    "seconds_per_image": 0.0
+  },
+  {
+    "condition": "clean",
+    "set": "Set5",
+    "images": 5,
+    "method": "Lanczos",
+    "psnr": 34.47,
+    "ssim": 0.9441,
+    "seconds_per_image": 0.001
+  },
+  {
+    "condition": "clean",
+    "set": "Set5",
+    "images": 5,
+    "method": "PressReady (fine-tuned)",
+    "psnr": 37.08,
+    "ssim": 0.9611,
+    "seconds_per_image": 1.006
+  },
+  {
+    "condition": "clean",
+    "set": "Set14",
+    "images": 14,
+    "method": "Bicubic",
+    "psnr": 30.72,
+    "ssim": 0.8913,
+    "seconds_per_image": 0.0
+  },
+  {
+    "condition": "clean",
+    "set": "Set14",
+    "images": 14,
+    "method": "Lanczos",
+    "psnr": 30.88,
+    "ssim": 0.8936,
+    "seconds_per_image": 0.002
+  },
+  {
+    "condition": "clean",
+    "set": "Set14",
+    "images": 14,
+    "method": "PressReady (fine-tuned)",
+    "psnr": 32.81,
+    "ssim": 0.9168,
+    "seconds_per_image": 1.833
+  },
+  {
+    "condition": "clean",
+    "set": "BSD100",
+    "images": 100,
+    "method": "Bicubic",
+    "psnr": 29.85,
+    "ssim": 0.8684,
+    "seconds_per_image": 0.0
+  },
+  {
+    "condition": "clean",
+    "set": "BSD100",
+    "images": 100,
+    "method": "Lanczos",
+    "psnr": 29.94,
+    "ssim": 0.8705,
+    "seconds_per_image": 0.001
+  },
+  {
+    "condition": "clean",
+    "set": "BSD100",
+    "images": 100,
+    "method": "PressReady (fine-tuned)",
+    "psnr": 31.5,
+    "ssim": 0.8994,
+    "seconds_per_image": 1.186
+  },
+  {
+    "condition": "jpeg",
+    "set": "Set5",
+    "images": 5,
+    "method": "Bicubic",
+    "psnr": 32.11,
+    "ssim": 0.8948,
+    "seconds_per_image": 0.0
+  },
+  {
+    "condition": "jpeg",
+    "set": "Set5",
+    "images": 5,
+    "method": "Lanczos",
+    "psnr": 32.14,
+    "ssim": 0.893,
+    "seconds_per_image": 0.001
+  },
+  {
+    "condition": "jpeg",
+    "set": "Set5",
+    "images": 5,
+    "method": "PressReady (fine-tuned)",
+    "psnr": 33.87,
+    "ssim": 0.9213,
+    "seconds_per_image": 0.924
+  },
+  {
+    "condition": "jpeg",
+    "set": "Set14",
+    "images": 14,
+    "method": "Bicubic",
+    "psnr": 29.45,
+    "ssim": 0.8418,
+    "seconds_per_image": 0.0
+  },
+  {
+    "condition": "jpeg",
+    "set": "Set14",
+    "images": 14,
+    "method": "Lanczos",
+    "psnr": 29.46,
+    "ssim": 0.8405,
+    "seconds_per_image": 0.002
+  },
+  {
+    "condition": "jpeg",
+    "set": "Set14",
+    "images": 14,
+    "method": "PressReady (fine-tuned)",
+    "psnr": 30.8,
+    "ssim": 0.8644,
+    "seconds_per_image": 1.822
+  },
+  {
+    "condition": "jpeg",
+    "set": "BSD100",
+    "images": 100,
+    "method": "Bicubic",
+    "psnr": 28.71,
+    "ssim": 0.8141,
+    "seconds_per_image": 0.0
+  },
+  {
+    "condition": "jpeg",
+    "set": "BSD100",
+    "images": 100,
+    "method": "Lanczos",
+    "psnr": 28.67,
+    "ssim": 0.8124,
+    "seconds_per_image": 0.001
+  },
+  {
+    "condition": "jpeg",
+    "set": "BSD100",
+    "images": 100,
+    "method": "PressReady (fine-tuned)",
+    "psnr": 29.66,
+    "ssim": 0.8352,
+    "seconds_per_image": 1.164
+  }
+]

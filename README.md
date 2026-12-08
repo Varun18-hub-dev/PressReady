@@ -1,6 +1,6 @@
 # PressReady
 
-**Preflight print PDFs before they reach the press.** PressReady checks a PDF for the problems that make a print shop hold a job (missing bleed, low-resolution or RGB images, non-embedded fonts, too much ink, text or QR codes that will be cut off) and writes a visual report. It can also **fix low-resolution images with a fine-tuned AI upscaling model**. The pixel analysis runs in a small C++ engine exposed to Python with pybind11.
+**Preflight print PDFs before they reach the press.** PressReady checks a PDF for the problems that make a print shop hold a job (missing bleed, low-resolution or RGB images, non-embedded fonts, too much ink, text or QR codes that will be cut off) and writes a visual report. It can also **fix low-resolution images with fine-tuned AI upscaling models** and add missing bleed with Stable Diffusion (experimental). The pixel analysis runs in a small C++ engine exposed to Python with pybind11.
 
 ![PressReady web UI checking a job with prepress errors](docs/web-ui.png)
 
@@ -80,6 +80,7 @@ PDF ──► PyMuPDF ──┬─► document structure ──► bleed · imag
 
 * **`cpp/inkcore.cpp`** has two kernels. `tac_analyze` makes one pass over the raster for the per-pixel ink map, max, mean and over-limit count. `halftone_fs` does serpentine Floyd–Steinberg error diffusion per separation, which is the step where a RIP turns continuous tone into printable dots. Both take NumPy arrays without copying and release the GIL.
 * **`src/pressready/ink.py`** loads the C++ module and keeps NumPy and pure-Python reference versions of both kernels. The tests check that C++ matches them exactly.
+* **`src/pressready/bleed.py`** adds missing bleed (Stable Diffusion on a GPU, edge stretch otherwise).
 * **`src/pressready/upscale.py`** runs the upscaling model in tiles and replaces low-res images in the PDF.
 * **`src/pressready/safezone.py`** finds text (text layer + OCR on images) and QR codes and measures each against the trim.
 * **`src/pressready/checks.py`** holds the checks, the `Profile` thresholds and the `Report` model.
@@ -108,24 +109,54 @@ How I got there, honestly: the first run on the test seed gave 78% recall with O
 
 ### AI upscaling for low-resolution images
 
-`pressready job.pdf --fix fixed.pdf` (or the **AI-fix** button in the web UI) replaces every image placed below the recommended resolution with a 4× upscaled version, resized back down if 4× overshoots 300 dpi, and re-checks the file. On the broken sample the 38 dpi image (an error) becomes 152 dpi, and the 169 dpi image reaches 300 dpi.
+`pressready job.pdf --fix fixed.pdf` (or the **AI-fix** button in the web UI) replaces every image placed below the recommended resolution with an upscaled version and re-checks the file. Images that need at most 2× go through a 2× model, the rest through a 4× model, and the result is resized down if it overshoots 300 dpi. On the broken sample the 38 dpi image (an error) becomes 152 dpi, and the 169 dpi image reaches 300 dpi.
 
-The model is Real-ESRGAN's compact network (SRVGGNetCompact, 1.2 M parameters, run with ONNX Runtime on CPU, in overlapping tiles). **The pretrained model failed my test.** It's trained with a GAN loss to make images *look* sharp, so it invents texture and over-saturates colour, and it scored **below plain bicubic resizing**. For print that's the wrong goal, because the press must reproduce the customer's photo. So I fine-tuned it for fidelity (L1 loss, 3,000 steps, ~55 min on a 2-core CPU) on Urban100, with half the training inputs JPEG-compressed like images in real PDFs (`training/`).
+The models are Real-ESRGAN's compact network (SRVGGNetCompact, 1.2 M parameters, run with ONNX Runtime on CPU, in overlapping tiles). **The pretrained model failed my test.** It's trained with a GAN loss to make images *look* sharp, so it invents texture and over-saturates colour, and it scored **below plain bicubic resizing**. For print that's the wrong goal, because the press must reproduce the customer's photo. So I retrained it for fidelity (L1 loss):
+
+* **4×:** fine-tuned from the Real-ESRGAN weights on **DIV2K** (800 training photos), half the inputs JPEG-compressed like images in real PDFs. Model selection on 20 DIV2K validation photos. 30,000 steps, batch 32, on one L40S GPU (~26 min).
+* **2×:** same recipe, every layer reused except the last (whose shape depends on the scale); the best checkpoint after ~50 minutes (sharing the GPU with the bleed benchmark).
+* The first version was trained on a CPU on 90 Urban100 images (`training/finetune_sr.py`); DIV2K (`training/train_div2k.py`) added +0.27 dB on average.
 
 ![Low-res input, bicubic, original Real-ESRGAN, fine-tuned model, original photo](docs/upscale-compare.png)
 
-**Evaluation** (`benchmarks/upscale_benchmark.py`): standard ×4 super-resolution protocol on Set5, Set14 and BSD100 (119 images never used in training or model selection). PSNR in dB on the luminance channel, higher is better:
+**Evaluation** (`benchmarks/upscale_benchmark.py`): standard super-resolution protocol on Set5, Set14 and BSD100, 119 images never used for training or model selection. PSNR in dB on the luminance channel, higher is better.
+
+**4×**
 
 | | Set5 | Set14 | BSD100 | All 119, clean | All 119, JPEG q75 input |
 |---|---|---|---|---|---|
 | Bicubic resize | 28.64 | 26.21 | 26.03 | 26.16 dB / SSIM 0.704 | 25.55 dB / SSIM 0.651 |
 | Lanczos resize | 28.79 | 26.28 | 26.07 | 26.21 / 0.706 | 25.54 / 0.649 |
 | Real-ESRGAN compact, original | 26.70 | 25.18 | 25.44 | 25.46 / 0.698 | 24.64 / 0.650 |
-| **PressReady, fine-tuned** | **30.82** | **27.74** | **26.96** | **27.21 / 0.747** | **26.13 / 0.676** |
+| **PressReady 4×** | **31.53** | **28.14** | **27.18** | **27.48 / 0.756** | **26.35 / 0.684** |
 
-That's **+1.05 dB over bicubic on average (+2.2 dB on Set5)** and +1.75 dB over the model I started from, at about 0.4 s per image on CPU. Full per-set tables are in `benchmarks/results/upscale.md`.
+**2×**
 
-Limits: 4× is the most it can add, so a 38 dpi image reaches 152 dpi, which clears the hard minimum but not the 300 dpi recommendation. It's trained on 90 Urban100 images, which is small (larger sets such as DIV2K weren't reachable from my build machine), so the gain over bicubic is modest on natural photos (BSD100, +0.9 dB). CMYK images and images with transparency are skipped rather than round-tripped through RGB. Weights: BSD-3 licence from Real-ESRGAN, see `src/pressready/models/`.
+| | Set5 | Set14 | BSD100 | All 119, clean | All 119, JPEG q75 input |
+|---|---|---|---|---|---|
+| Bicubic resize | 34.16 | 30.72 | 29.85 | 30.13 dB / SSIM 0.874 | 28.94 dB / SSIM 0.821 |
+| Lanczos resize | 34.47 | 30.88 | 29.94 | 30.24 / 0.876 | 28.91 / 0.819 |
+| **PressReady 2×** | **37.08** | **32.81** | **31.50** | **31.89 / 0.904** | **29.97 / 0.842** |
+
+That's **+1.32 dB over bicubic at 4× and +1.76 dB at 2×** (Set5: +2.9 dB for both), and +2.0 dB over the 4× model I started from. On CPU it takes about 0.35 s per image at 4× and 1.25 s at 2× (the 2× input has 4× more pixels). Full per-set tables are in `benchmarks/results/`.
+
+Limits: 4× is the most it can add, so a 38 dpi image reaches 152 dpi, which clears the hard minimum but not the 300 dpi recommendation. CMYK images and images with transparency are skipped rather than round-tripped through RGB. Weights: BSD-3 licence from Real-ESRGAN, see `src/pressready/models/`.
+
+### AI bleed with Stable Diffusion (experimental)
+
+A PDF exported without bleed ends exactly at the trim, so a cut that's off by a fraction of a millimetre leaves a white sliver. `--fix` adds the missing bleed: it renders the page in CMYK, lets **Stable Diffusion inpainting** (`stable-diffusion-v1-5/stable-diffusion-inpainting`, fp16, Hugging Face diffusers) paint the strip outside the trim in 512 px windows walking around the page, and builds a new page with that strip underneath and the original vector page on top, TrimBox and BleedBox set. Nothing inside the trim changes. Flat-colour edges are filled directly, and pages whose artwork stops short of the edge just get white bleed. CMYK colours never leave CMYK: Stable Diffusion paints the C/M/Y planes and the K plane separately. The generated strip is tagged so the other checks, OCR and upscaling ignore it. It needs a CUDA GPU (`pip install pressready[bleed]`); without one it falls back to stretching the edge pixels outward and says so.
+
+**Evaluation** (`benchmarks/bleed_benchmark.py`, L40S GPU): cut a 16 px border (3 mm at ~135 dpi) off 114 real photos (BSD100 + Set14), rebuild it, and compare with the real border.
+
+| Method | Mean PSNR of rebuilt border | AI better on | Time / image |
+|---|---|---|---|
+| Stretch edge pixels | **19.20 dB** | 5% of images | instant |
+| Mirror | 17.53 dB | 23% of images | instant |
+| PressReady AI (Stable Diffusion) | 13.78 dB | | 3.4 s |
+
+![Real border vs stretch, mirror and Stable Diffusion](docs/bleed-compare.png)
+
+**Result: Stable Diffusion loses clearly.** The artwork inside the trim lines up, so it isn't a placement or colour bug. SD is a generative model and *invents* content at the edge: a blue object in the sky, a white pole, a dark band (top and right of the first and third examples). On the sample PDF it painted a blue stripe into a yellow background. For bleed you want the edge continued faithfully, and stretching the edge pixels does that best on these photos. Likely contributors: the 3 mm strip is only 2 latent pixels wide inside SD's 8× downsampled space, the prompt-driven model is built to generate rather than continue, and small test photos ran at 352 px windows instead of 512. Next steps would be a model built to continue images (e.g. LaMa) or lower-strength SD conditioned on a stretched first guess.
 
 ### Performance
 
@@ -145,7 +176,7 @@ NumPy is already vectorized, so C++ wins on TAC by doing everything in one pass 
 pip install .[test] && pytest -q
 ```
 
-There are 35 tests. They check that the C++ kernels match the references (bit-exact for halftoning), that halftoning preserves tone, and that each check catches its problem in the generated sample jobs, including exact effective-dpi values, that the safe-zone check finds text inside images only when OCR is on, and that the AI fix removes the resolution error, leaves CMYK images alone, keeps flat colours flat and has no seams between tiles. They also cover profile thresholds, report rendering, CLI exit codes, and the web API (uploads, samples, settings, rejecting bad input). CI builds the extension and runs everything on Ubuntu and Windows with Python 3.11 and 3.12.
+There are 40 tests. They check that the C++ kernels match the references (bit-exact for halftoning), that halftoning preserves tone, and that each check catches its problem in the generated sample jobs, including exact effective-dpi values, that the safe-zone check finds text inside images only when OCR is on, and that the AI fix removes the resolution error, leaves CMYK images alone, keeps flat colours flat and has no seams between tiles, and that the bleed fix clears bleed errors without touching the artwork inside the trim. They also cover profile thresholds, report rendering, CLI exit codes, and the web API (uploads, samples, settings, rejecting bad input). CI builds the extension and runs everything on Ubuntu and Windows with Python 3.11 and 3.12.
 
 ## Limitations
 

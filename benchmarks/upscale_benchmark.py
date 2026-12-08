@@ -58,16 +58,19 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True, help="folder containing Set5/, Set14/, BSD100/")
     ap.add_argument("--pretrained", help="ONNX of the original Real-ESRGAN compact model, for comparison")
-    ap.add_argument("--out", default="benchmarks/results/upscale")
+    ap.add_argument("--scale", type=int, default=4, choices=[2, 4])
+    ap.add_argument("--out", default=None)
     args = ap.parse_args()
+    S = args.scale
+    args.out = args.out or ("benchmarks/results/upscale" if S == 4 else f"benchmarks/results/upscale_x{S}")
 
     methods = {
-        "Bicubic": lambda lr: cv2.resize(lr, (lr.shape[1] * 4, lr.shape[0] * 4), interpolation=cv2.INTER_CUBIC),
-        "Lanczos": lambda lr: cv2.resize(lr, (lr.shape[1] * 4, lr.shape[0] * 4), interpolation=cv2.INTER_LANCZOS4),
+        "Bicubic": lambda lr: cv2.resize(lr, (lr.shape[1] * S, lr.shape[0] * S), interpolation=cv2.INTER_CUBIC),
+        "Lanczos": lambda lr: cv2.resize(lr, (lr.shape[1] * S, lr.shape[0] * S), interpolation=cv2.INTER_LANCZOS4),
     }
-    if args.pretrained:
+    if args.pretrained and S == 4:
         methods["Real-ESRGAN compact (original)"] = onnx_upscaler(args.pretrained)
-    methods["PressReady (fine-tuned)"] = upscale.upscale
+    methods["PressReady (fine-tuned)"] = lambda lr: upscale.upscale(lr, scale=S)
 
     rows = []
     for cond in ["clean", "jpeg"]:
@@ -77,9 +80,9 @@ def main() -> None:
             secs = {m: 0.0 for m in methods}
             for p in paths:
                 hr = cv2.cvtColor(cv2.imread(p), cv2.COLOR_BGR2RGB)
-                h, w = hr.shape[0] // 4 * 4, hr.shape[1] // 4 * 4
+                h, w = hr.shape[0] // S * S, hr.shape[1] // S * S
                 hr = hr[:h, :w]
-                lr = cv2.resize(hr, (w // 4, h // 4), interpolation=cv2.INTER_AREA)
+                lr = cv2.resize(hr, (w // S, h // S), interpolation=cv2.INTER_AREA)
                 if cond == "jpeg":
                     enc = cv2.imencode(".jpg", cv2.cvtColor(lr, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 75])[1]
                     lr = cv2.cvtColor(cv2.imdecode(enc, cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)

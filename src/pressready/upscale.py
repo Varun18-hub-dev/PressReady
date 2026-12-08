@@ -1,7 +1,7 @@
 """AI upscaling for low-resolution images, and a PDF auto-fix that uses it.
 
-The model is Real-ESRGAN's compact network (SRVGGNetCompact, x4, 1.2 M parameters) fine-tuned for
-fidelity (L1 loss) instead of the original GAN objective: a print shop must reproduce the customer's
+The models are Real-ESRGAN's compact network (SRVGGNetCompact, 1.2 M parameters), one for 2x and one
+for 4x, trained on DIV2K for fidelity (L1 loss) instead of the original GAN objective: a print shop must reproduce the customer's
 photo, not invent texture. It runs on CPU through ONNX Runtime, tile by tile so memory stays bounded.
 See benchmarks/upscale_benchmark.py for how it compares to bicubic and Lanczos resizing.
 """
@@ -18,17 +18,17 @@ import pymupdf
 
 from .bleed import is_generated
 
-SCALE = 4
-MODEL_FILE = "pressready-sr-x4.onnx"
+SCALE = 4          # the most the models can add
+SCALES = (2, 4)    # a 2x model for images that only need a little help, a 4x model for the rest
 
 
-@lru_cache(maxsize=1)
-def _session():
+@lru_cache(maxsize=2)
+def _session(scale: int = 4):
     try:
         import onnxruntime as ort
     except ImportError:
         return None
-    path = resources.files("pressready").joinpath("models", MODEL_FILE)
+    path = resources.files("pressready").joinpath("models", f"pressready-sr-x{scale}.onnx")
     opts = ort.SessionOptions()
     opts.log_severity_level = 3
     return ort.InferenceSession(str(path), opts, providers=["CPUExecutionProvider"])
@@ -38,9 +38,10 @@ def available() -> bool:
     return _session() is not None
 
 
-def upscale(rgb: np.ndarray, tile: int = 128, overlap: int = 16) -> np.ndarray:
-    """Upscale an H×W×3 uint8 RGB image 4× with the network. Tiles overlap so seams don't show."""
-    sess = _session()
+def upscale(rgb: np.ndarray, tile: int = 128, overlap: int = 16, scale: int = 4) -> np.ndarray:
+    """Upscale an H×W×3 uint8 RGB image 2× or 4× with the network. Tiles overlap so seams don't show."""
+    sess = _session(scale)
+    SCALE = scale
     if sess is None:
         raise RuntimeError("AI upscaling needs onnxruntime: pip install pressready[ai]")
     pad = 8  # mirror the edges so the network doesn't see a black border (zero padding)
@@ -91,8 +92,8 @@ def fix_low_res(doc: pymupdf.Document, below_dpi: float = 300, target_dpi: float
                 jpeg_quality: int = 92) -> list[Fix]:
     """Replace every image placed below `below_dpi` with an AI-upscaled version (in place).
 
-    The network always upscales 4×; if that overshoots `target_dpi` the result is resized down
-    to it, so files don't grow more than needed. CMYK images and images with transparency are
+    Images that need at most 2× use the 2× model, the rest the 4× one; if that overshoots
+    `target_dpi` the result is resized down to it, so files don't grow more than needed. CMYK images and images with transparency are
     left alone and reported as skipped: the model works on RGB and a round-trip would shift colors.
     """
     import cv2
@@ -114,9 +115,10 @@ def fix_low_res(doc: pymupdf.Document, below_dpi: float = 300, target_dpi: float
 
         img = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width, pix.n)
         gray = pix.n == 1
-        big = upscale(np.repeat(img, 3, axis=2) if gray else img)
         factor = min(SCALE, target_dpi / dpi)
-        if factor < SCALE:  # overshoot: bring it back to the target resolution
+        scale = 2 if factor <= 2 else 4      # smallest model that reaches the target
+        big = upscale(np.repeat(img, 3, axis=2) if gray else img, scale=scale)
+        if factor < scale:  # overshoot: bring it back to the target resolution
             size = (math.ceil(pix.width * factor), math.ceil(pix.height * factor))
             big = cv2.resize(big, size, interpolation=cv2.INTER_AREA)
         if gray:

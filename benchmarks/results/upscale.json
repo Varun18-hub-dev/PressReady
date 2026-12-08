@@ -6,7 +6,7 @@
     "method": "Bicubic",
     "psnr": 28.64,
     "ssim": 0.8302,
-    "seconds_per_image": 0.0
+    "seconds_per_image": 0.021
   },
   {
     "condition": "clean",
@@ -15,7 +15,7 @@
     "method": "Lanczos",
     "psnr": 28.79,
     "ssim": 0.8329,
-    "seconds_per_image": 0.001
+    "seconds_per_image": 0.021
   },
   {
     "condition": "clean",
@@ -24,16 +24,16 @@
     "method": "Real-ESRGAN compact (original)",
     "psnr": 26.7,
     "ssim": 0.832,
-    "seconds_per_image": 0.175
+    "seconds_per_image": 0.143
   },
   {
     "condition": "clean",
     "set": "Set5",
     "images": 5,
     "method": "PressReady (fine-tuned)",
-    "psnr": 30.82,
-    "ssim": 0.886,
-    "seconds_per_image": 0.297
+    "psnr": 31.53,
+    "ssim": 0.8972,
+    "seconds_per_image": 0.236
   },
   {
     "condition": "clean",
@@ -51,7 +51,7 @@
     "method": "Lanczos",
     "psnr": 26.28,
     "ssim": 0.7326,
-    "seconds_per_image": 0.003
+    "seconds_per_image": 0.002
   },
   {
     "condition": "clean",
@@ -60,16 +60,16 @@
     "method": "Real-ESRGAN compact (original)",
     "psnr": 25.18,
     "ssim": 0.7266,
-    "seconds_per_image": 0.39
+    "seconds_per_image": 0.324
   },
   {
     "condition": "clean",
     "set": "Set14",
     "images": 14,
     "method": "PressReady (fine-tuned)",
-    "psnr": 27.74,
-    "ssim": 0.7771,
-    "seconds_per_image": 0.643
+    "psnr": 28.14,
+    "ssim": 0.7885,
+    "seconds_per_image": 0.541
   },
   {
     "condition": "clean",
@@ -87,7 +87,7 @@
     "method": "Lanczos",
     "psnr": 26.07,
     "ssim": 0.6958,
-    "seconds_per_image": 0.002
+    "seconds_per_image": 0.001
   },
   {
     "condition": "clean",
@@ -96,16 +96,16 @@
     "method": "Real-ESRGAN compact (original)",
     "psnr": 25.44,
     "ssim": 0.6878,
-    "seconds_per_image": 0.239
+    "seconds_per_image": 0.205
   },
   {
     "condition": "clean",
     "set": "BSD100",
     "images": 100,
     "method": "PressReady (fine-tuned)",
-    "psnr": 26.96,
-    "ssim": 0.7354,
-    "seconds_per_image": 0.378
+    "psnr": 27.18,
+    "ssim": 0.7446,
+    "seconds_per_image": 0.328
   },
   {
     "condition": "jpeg",
@@ -123,7 +123,7 @@
     "method": "Lanczos",
     "psnr": 27.61,
     "ssim": 0.7668,
-    "seconds_per_image": 0.002
+    "seconds_per_image": 0.001
   },
   {
     "condition": "jpeg",
@@ -132,16 +132,16 @@
     "method": "Real-ESRGAN compact (original)",
     "psnr": 25.58,
     "ssim": 0.7875,
-    "seconds_per_image": 0.194
+    "seconds_per_image": 0.142
   },
   {
     "condition": "jpeg",
     "set": "Set5",
     "images": 5,
     "method": "PressReady (fine-tuned)",
-    "psnr": 28.68,
-    "ssim": 0.8196,
-    "seconds_per_image": 0.316
+    "psnr": 29.21,
+    "ssim": 0.83,
+    "seconds_per_image": 0.233
   },
   {
     "condition": "jpeg",
@@ -168,16 +168,16 @@
     "method": "Real-ESRGAN compact (original)",
     "psnr": 24.31,
     "ssim": 0.6811,
-    "seconds_per_image": 0.341
+    "seconds_per_image": 0.3
   },
   {
     "condition": "jpeg",
     "set": "Set14",
     "images": 14,
     "method": "PressReady (fine-tuned)",
-    "psnr": 26.48,
-    "ssim": 0.7108,
-    "seconds_per_image": 0.578
+    "psnr": 26.79,
+    "ssim": 0.7212,
+    "seconds_per_image": 0.508
   },
   {
     "condition": "jpeg",
@@ -195,7 +195,7 @@
     "method": "Lanczos",
     "psnr": 25.43,
     "ssim": 0.6393,
-    "seconds_per_image": 0.002
+    "seconds_per_image": 0.001
   },
   {
     "condition": "jpeg",
@@ -204,15 +204,15 @@
     "method": "Real-ESRGAN compact (original)",
     "psnr": 24.64,
     "ssim": 0.6393,
-    "seconds_per_image": 0.233
+    "seconds_per_image": 0.191
   },
   {
     "condition": "jpeg",
     "set": "BSD100",
     "images": 100,
     "method": "PressReady (fine-tuned)",
-    "psnr": 25.95,
-    "ssim": 0.6645,
-    "seconds_per_image": 0.368
+    "psnr": 26.14,
+    "ssim": 0.6716,
+    "seconds_per_image": 0.309
   }
 ]
