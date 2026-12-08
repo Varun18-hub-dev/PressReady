@@ -31,7 +31,7 @@ SD_GUIDANCE = 3.0
 # How much Stable Diffusion may change the first guess (the stretched edge): 1.0 = paint from pure noise,
 # lower = keep the stretched colours and only add plausible texture. Tuned on DIV2K validation photos
 # (benchmarks/bleed_tune.py); can be overridden for experiments.
-SD_STRENGTH = float(os.environ.get("PRESSREADY_SD_STRENGTH", "0.5"))
+SD_STRENGTH = float(os.environ.get("PRESSREADY_SD_STRENGTH", "0.7"))
 SD_SIZE = 512      # resolution SD 1.5 was trained at; smaller windows are scaled up to it
 PT_PER_MM = 72 / 25.4
 

@@ -1,6 +1,6 @@
 # PressReady
 
-**Preflight print PDFs before they reach the press.** PressReady checks a PDF for the problems that make a print shop hold a job (missing bleed, low-resolution or RGB images, non-embedded fonts, too much ink, text or QR codes that will be cut off) and writes a visual report. It can also **fix low-resolution images with fine-tuned AI upscaling models** and add missing bleed with Stable Diffusion (experimental). The pixel analysis runs in a small C++ engine exposed to Python with pybind11.
+**Preflight print PDFs before they reach the press.** PressReady checks a PDF for the problems that make a print shop hold a job (missing bleed, low-resolution or RGB images, non-embedded fonts, too much ink, text or QR codes that will be cut off) and writes a visual report. It can also **fix low-resolution images with fine-tuned AI upscaling models** and add missing bleed with tuned Stable Diffusion. The pixel analysis runs in a small C++ engine exposed to Python with pybind11.
 
 ![PressReady web UI checking a job with prepress errors](docs/web-ui.png)
 
@@ -142,21 +142,25 @@ That's **+1.32 dB over bicubic at 4× and +1.76 dB at 2×** (Set5: +2.9 dB for b
 
 Limits: 4× is the most it can add, so a 38 dpi image reaches 152 dpi, which clears the hard minimum but not the 300 dpi recommendation. CMYK images and images with transparency are skipped rather than round-tripped through RGB. Weights: BSD-3 licence from Real-ESRGAN, see `src/pressready/models/`.
 
-### AI bleed with Stable Diffusion (experimental)
+### AI bleed with Stable Diffusion
 
-A PDF exported without bleed ends exactly at the trim, so a cut that's off by a fraction of a millimetre leaves a white sliver. `--fix` adds the missing bleed: it renders the page in CMYK, lets **Stable Diffusion inpainting** (`stable-diffusion-v1-5/stable-diffusion-inpainting`, fp16, Hugging Face diffusers) paint the strip outside the trim in 512 px windows walking around the page, and builds a new page with that strip underneath and the original vector page on top, TrimBox and BleedBox set. Nothing inside the trim changes. Flat-colour edges are filled directly, and pages whose artwork stops short of the edge just get white bleed. CMYK colours never leave CMYK: Stable Diffusion paints the C/M/Y planes and the K plane separately. The generated strip is tagged so the other checks, OCR and upscaling ignore it. It needs a CUDA GPU (`pip install pressready[bleed]`); without one it falls back to stretching the edge pixels outward and says so.
+A PDF exported without bleed ends exactly at the trim, so a cut that's off by a fraction of a millimetre leaves a white sliver. `--fix` adds the missing bleed: it renders the page in CMYK, stretches the edge pixels outward as a first guess, lets **Stable Diffusion inpainting** (`stable-diffusion-v1-5/stable-diffusion-inpainting`, fp16, Hugging Face diffusers) refine that strip in 512 px windows walking around the page, and builds a new page with the strip underneath and the original vector page on top, TrimBox and BleedBox set. Nothing inside the trim changes. Flat-colour edges are filled directly, and pages whose artwork stops short of the edge just get white bleed. CMYK colours never leave CMYK: Stable Diffusion paints the C/M/Y planes and the K plane separately. The generated strip is tagged so the other checks, OCR and upscaling ignore it. It needs a CUDA GPU (`pip install pressready[bleed]`); without one it falls back to the stretched edge and says so.
 
-**Evaluation** (`benchmarks/bleed_benchmark.py`, L40S GPU): cut a 16 px border (3 mm at ~135 dpi) off 114 real photos (BSD100 + Set14), rebuild it, and compare with the real border.
+**Evaluation** (`benchmarks/bleed_benchmark.py`, L40S GPU): cut a 16 px border (3 mm at ~135 dpi) off 114 real photos (BSD100 + Set14), rebuild it, and compare with the real border. PSNR of the rebuilt border, higher is better:
 
-| Method | Mean PSNR of rebuilt border | AI better on | Time / image |
-|---|---|---|---|
-| Stretch edge pixels | **19.20 dB** | 5% of images | instant |
-| Mirror | 17.53 dB | 23% of images | instant |
-| PressReady AI (Stable Diffusion) | 13.78 dB | | 3.4 s |
+| Method | Mean PSNR | Better than stretch on | Better than mirror on | Time / image |
+|---|---|---|---|---|
+| Mirror | 17.53 dB | | | instant |
+| Stretch edge pixels | 19.20 dB | | | instant |
+| Stable Diffusion, as-is (paints from noise) | 13.78 dB | 5% of images | 23% of images | 3.4 s |
+| **Stable Diffusion, tuned (shipped)** | **19.83 dB** | **89%** | **99%** | 1.9 s |
+| Stable Diffusion, tuned + fine-tuned | 19.85 dB | 90% | 100% | 1.9 s |
 
 ![Real border vs stretch, mirror and Stable Diffusion](docs/bleed-compare.png)
 
-**Result: Stable Diffusion loses clearly.** The artwork inside the trim lines up, so it isn't a placement or colour bug. SD is a generative model and *invents* content at the edge: a blue object in the sky, a white pole, a dark band (top and right of the first and third examples). On the sample PDF it painted a blue stripe into a yellow background. For bleed you want the edge continued faithfully, and stretching the edge pixels does that best on these photos. Likely contributors: the 3 mm strip is only 2 latent pixels wide inside SD's 8× downsampled space, the prompt-driven model is built to generate rather than continue, and small test photos ran at 352 px windows instead of 512. Next steps would be a model built to continue images (e.g. LaMa) or lower-strength SD conditioned on a stretched first guess.
+**How it got there.** Used as-is, Stable Diffusion *invented* content at the edge (a blue object in a sky, a white pole, a blue stripe on a yellow background) and lost clearly to stretching. The fix was to stop it painting from noise: it now starts from the stretched edge and may change it only partly (`strength`), and every window runs at the 512 px SD was trained at. Strength was chosen on a separate dev set (24 DIV2K validation photos, `benchmarks/bleed_tune.py`): from 3.5 dB below stretch at strength 1.0 to 0.69 dB above it at 0.7. I then fine-tuned the UNet for 45 minutes on DIV2K with thin edge masks and an empty prompt (`training/finetune_sd_bleed.py`); it gained only 0.02 dB more on the test photos, not worth shipping a 1.7 GB model, so PressReady uses the tuned stock model. The test photos were used once per final version, never for choosing settings.
+
+Limits: the gain over stretching is real but modest (+0.63 dB), most of the bleed is cut off anyway, and it needs a GPU. On a CPU-only machine the stretched edge is what you get.
 
 ### Performance
 
