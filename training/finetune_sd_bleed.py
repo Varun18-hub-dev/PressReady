@@ -57,7 +57,8 @@ print(f"train {len(train)} photos", flush=True)
 
 def sample():
     img = random.choice(train)
-    f = random.uniform(2, 4)
+    hi = min(4.0, min(img.shape[:2]) / 512)          # never shrink below a 512 px crop
+    f = random.uniform(min(2.0, hi), hi)
     img = cv2.resize(img, (int(img.shape[1] / f), int(img.shape[0] / f)), interpolation=cv2.INTER_AREA)
     y, x = random.randrange(img.shape[0] - 512 + 1), random.randrange(img.shape[1] - 512 + 1)
     crop = img[y:y + 512, x:x + 512]
