@@ -21,10 +21,15 @@ import numpy as np
 import pymupdf
 
 SD_MODEL = os.environ.get("PRESSREADY_SD_MODEL", "stable-diffusion-v1-5/stable-diffusion-inpainting")
-SD_PROMPT = "seamless continuation of the surrounding image, same colors and texture"
+SD_PROMPT = os.environ.get("PRESSREADY_SD_PROMPT", "seamless continuation of the surrounding image, same colors and texture")
 SD_NEGATIVE = "text, letters, watermark, logo, border, frame, new objects"
 SD_STEPS = 25
 SD_GUIDANCE = 3.0
+# How much Stable Diffusion may change the first guess (the stretched edge): 1.0 = paint from pure noise,
+# lower = keep the stretched colours and only add plausible texture. Tuned on DIV2K validation photos
+# (benchmarks/bleed_tune.py); can be overridden for experiments.
+SD_STRENGTH = float(os.environ.get("PRESSREADY_SD_STRENGTH", "0.5"))
+SD_SIZE = 512      # resolution SD 1.5 was trained at; smaller windows are scaled up to it
 PT_PER_MM = 72 / 25.4
 
 
@@ -48,20 +53,33 @@ def ai_available() -> bool:
     return _pipe() is not None
 
 
-def _inpaint(img: np.ndarray, mask: np.ndarray, seed: int = 0) -> np.ndarray:
-    """Stable Diffusion inpainting on an S×S×3 uint8 window (S a multiple of 8); mask > 0 = paint."""
+def _inpaint(img: np.ndarray, mask: np.ndarray, seed: int = 0, strength: float | None = None,
+             prompt: str | None = None) -> np.ndarray:
+    """Stable Diffusion inpainting on a square S×S×3 uint8 window; mask > 0 = paint.
+
+    The window already holds a first guess in the masked part (the stretched edge); with strength < 1
+    SD starts from that guess plus some noise instead of from pure noise, so it refines rather than invents.
+    """
+    import cv2
     import torch
     from PIL import Image
 
     s = img.shape[0]
-    out = _pipe()(prompt=SD_PROMPT, negative_prompt=SD_NEGATIVE, image=Image.fromarray(img),
-                  mask_image=Image.fromarray(((mask > 0) * 255).astype(np.uint8)), height=s, width=s,
-                  num_inference_steps=SD_STEPS, guidance_scale=SD_GUIDANCE, strength=1.0,
+    if s != SD_SIZE:
+        img = cv2.resize(img, (SD_SIZE, SD_SIZE), interpolation=cv2.INTER_CUBIC)
+        mask = cv2.resize(mask, (SD_SIZE, SD_SIZE), interpolation=cv2.INTER_NEAREST)
+    out = _pipe()(prompt=SD_PROMPT if prompt is None else prompt, negative_prompt=SD_NEGATIVE,
+                  image=Image.fromarray(img), mask_image=Image.fromarray(((mask > 0) * 255).astype(np.uint8)),
+                  height=SD_SIZE, width=SD_SIZE, num_inference_steps=SD_STEPS, guidance_scale=SD_GUIDANCE,
+                  strength=SD_STRENGTH if strength is None else strength,
                   generator=torch.Generator("cuda").manual_seed(seed)).images[0]
-    return np.asarray(out.convert("RGB"), np.uint8)
+    out = np.asarray(out.convert("RGB"), np.uint8)
+    if s != SD_SIZE:
+        out = cv2.resize(out, (s, s), interpolation=cv2.INTER_AREA)
+    return out
 
 
-def extend(img: np.ndarray, b: int, use_ai: bool = True, window: int = 512) -> np.ndarray:
+def extend(img: np.ndarray, b: int, use_ai: bool = True, window: int = 512, **sd) -> np.ndarray:
     """Return `img` (H×W×3 uint8) grown by `b` pixels on every side, the new border painted in.
 
     Stable Diffusion runs on 512 px square windows that straddle the border, walking around the page;
@@ -77,7 +95,7 @@ def extend(img: np.ndarray, b: int, use_ai: bool = True, window: int = 512) -> n
     H, W = canvas.shape[:2]
     mask = np.ones((H, W), np.uint8)
     mask[b:H - b, b:W - b] = 0
-    S = min(window, H, W) // 8 * 8
+    S = min(window, H, W)
     step = S - 64
 
     def starts(n):
@@ -95,7 +113,7 @@ def extend(img: np.ndarray, b: int, use_ai: bool = True, window: int = 512) -> n
             canvas[y:y + S, x:x + S][win > 0] = np.median(known, axis=0).astype(np.uint8)
             win[:] = 0
             continue
-        out = _inpaint(np.ascontiguousarray(canvas[y:y + S, x:x + S]), win)
+        out = _inpaint(np.ascontiguousarray(canvas[y:y + S, x:x + S]), win, **sd)
         sel = win > 0
         canvas[y:y + S, x:x + S][sel] = out[sel]
         win[:] = 0
