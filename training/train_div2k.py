@@ -1,0 +1,109 @@
+"""GPU fine-tune of Real-ESRGAN compact x4 for fidelity (L1) on DIV2K train; model selection on DIV2K valid;
+test on Set5/Set14/BSD100. Used on a RunPod L40S (~1 h). Run from /workspace with DIV2K_train_HR/, DIV2K_valid_HR/,
+SelfExSR/ and realesr-general-x4v3.pth next to it:  python PressReady/training/train_div2k.py
+"""
+import glob, os, random, sys, time
+from concurrent.futures import ThreadPoolExecutor
+
+import cv2, numpy as np, torch, torch.nn.functional as F
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from srvgg import SRVGGNetCompact
+
+STEPS, BATCH, P, MAX_MIN = 30000, 32, 64, 55   # P = low-res patch size; stops early after MAX_MIN minutes
+W = os.environ.get("WORKDIR", "/workspace")
+dev = "cuda"; torch.backends.cudnn.benchmark = True
+random.seed(0); np.random.seed(0); torch.manual_seed(0)
+rd = lambda p: cv2.cvtColor(cv2.imread(p), cv2.COLOR_BGR2RGB)
+
+print("loading DIV2K into RAM...", flush=True)
+with ThreadPoolExecutor(16) as ex:
+    train = list(ex.map(rd, sorted(glob.glob(f"{W}/DIV2K_train_HR/*.png"))))
+    val = list(ex.map(rd, sorted(glob.glob(f"{W}/DIV2K_valid_HR/*.png"))[:20]))
+print(f"train {len(train)}  val {len(val)}", flush=True)
+assert len(train) == 800 and len(val) == 20, "DIV2K not extracted where expected"
+
+
+def degrade(hr, jpeg=None):
+    h, w = hr.shape[0] // 4 * 4, hr.shape[1] // 4 * 4
+    hr = hr[:h, :w]
+    lr = cv2.resize(hr, (w // 4, h // 4), interpolation=cv2.INTER_AREA)
+    if jpeg:
+        enc = cv2.imencode(".jpg", cv2.cvtColor(lr, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, jpeg])[1]
+        lr = cv2.cvtColor(cv2.imdecode(enc, cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)
+    return lr, hr
+
+
+class Patches(torch.utils.data.Dataset):
+    def __len__(self):
+        return 10 ** 9
+
+    def __getitem__(self, i):
+        r = random.Random(i)
+        img = train[r.randrange(len(train))]
+        S = P * 4
+        y, x = r.randrange(img.shape[0] - S), r.randrange(img.shape[1] - S)
+        hr = img[y:y + S, x:x + S]
+        if r.random() < .5: hr = hr[:, ::-1]
+        if r.random() < .5: hr = hr[::-1]
+        if r.random() < .5: hr = hr.transpose(1, 0, 2)
+        lr, hr = degrade(np.ascontiguousarray(hr), r.randint(60, 95) if r.random() < .5 else None)
+        t = lambda a: torch.from_numpy(np.ascontiguousarray(a)).permute(2, 0, 1).float() / 255
+        return t(lr), t(hr)
+
+
+def y_psnr(sr, hr, sh=4):
+    w = torch.tensor([65.481, 128.553, 24.966], device=sr.device).view(1, 3, 1, 1)
+    a, b = (sr * w).sum(1)[..., sh:-sh, sh:-sh], (hr * w).sum(1)[..., sh:-sh, sh:-sh]
+    return 10 * torch.log10(255 ** 2 / ((a - b) ** 2).mean()).item()
+
+
+@torch.no_grad()
+def evaluate(m, imgs, jpeg=None, crop=None):
+    m.eval(); out = []
+    for img in imgs:
+        if crop: img = img[:crop, :crop]
+        lr, hr = degrade(img, jpeg)
+        t = lambda a: torch.from_numpy(a).permute(2, 0, 1)[None].float().to(dev) / 255
+        out.append(y_psnr(m(t(lr)).clamp(0, 1), t(hr)))
+    m.train()
+    return float(np.mean(out))
+
+
+m = SRVGGNetCompact().to(dev)
+sd = torch.load(f"{W}/realesr-general-x4v3.pth", map_location=dev, weights_only=True)
+m.load_state_dict(sd.get("params", sd))
+opt = torch.optim.Adam(m.parameters(), lr=2e-4)
+sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, STEPS, eta_min=1e-6)
+val_score = lambda: (evaluate(m, val, None, 768) + evaluate(m, val, 75, 768)) / 2
+best = val_score()
+torch.save(m.state_dict(), f"{W}/ft_best.pth")
+print(f"start  val PSNR {best:.2f} dB (pretrained)", flush=True)
+dl = iter(torch.utils.data.DataLoader(Patches(), batch_size=BATCH, num_workers=12, persistent_workers=True))
+t0 = time.time(); run = 0.0
+for it in range(1, STEPS + 1):
+    x, y = (a.to(dev, non_blocking=True) for a in next(dl))
+    with torch.autocast("cuda", dtype=torch.bfloat16):
+        out = m(x)
+    loss = F.l1_loss(out.float(), y)
+    opt.zero_grad(set_to_none=True); loss.backward(); opt.step(); sched.step()
+    run += loss.item()
+    el = (time.time() - t0) / 60
+    if it % 200 == 0:
+        print(f"step {it}/{STEPS}  L1 {run / 200:.4f}  {el:.1f} min  eta {el / it * (STEPS - it):.0f} min", flush=True)
+        run = 0.0
+    if it % 2000 == 0 or it == STEPS or el > MAX_MIN:
+        v = val_score(); tag = ""
+        if v > best:
+            best = v; torch.save(m.state_dict(), f"{W}/ft_best.pth"); tag = "  <- best, saved"
+        print(f"          val PSNR {v:.2f} dB{tag}", flush=True)
+    if el > MAX_MIN:
+        print("time budget reached, stopping", flush=True)
+        break
+
+m.load_state_dict(torch.load(f"{W}/ft_best.pth", weights_only=True))
+print("\nTEST (never used for training or selection)   clean / JPEG q75", flush=True)
+for s in ["Set5", "Set14", "BSD100"]:
+    imgs = [rd(p) for p in sorted(glob.glob(f"{W}/SelfExSR/data/{s}/image_SRF_4/*HR.png"))]
+    print(f"{s:7} n={len(imgs):3}   {evaluate(m, imgs):.2f} / {evaluate(m, imgs, 75):.2f} dB", flush=True)
+print(f"done -> {W}/ft_best.pth", flush=True)
