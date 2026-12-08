@@ -16,6 +16,8 @@ from importlib import resources
 import numpy as np
 import pymupdf
 
+from .bleed import is_generated
+
 SCALE = 4
 MODEL_FILE = "pressready-sr-x4.onnx"
 
@@ -77,7 +79,7 @@ def _placements(doc: pymupdf.Document) -> dict[int, tuple[int, float]]:
         for info in page.get_image_info(xrefs=True):
             a, b, c, d, _, _ = info["transform"]
             w_pt, h_pt = math.hypot(a, b), math.hypot(c, d)
-            if not info["xref"] or w_pt < 1 or h_pt < 1:
+            if not info["xref"] or w_pt < 1 or h_pt < 1 or is_generated(doc, info["xref"]):
                 continue
             dpi = min(info["width"] / (w_pt / 72), info["height"] / (h_pt / 72))
             if info["xref"] not in worst or dpi < worst[info["xref"]][1]:

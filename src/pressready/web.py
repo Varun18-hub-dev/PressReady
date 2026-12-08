@@ -15,7 +15,7 @@ from pathlib import Path
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse, Response
 
-from . import __version__, ink, samples, upscale
+from . import __version__, bleed, ink, samples, upscale
 from .checks import Profile, Report, preflight
 from .report import _png, annotate_page, cmyk_to_rgb, screened_preview, tac_heatmap
 
@@ -116,8 +116,8 @@ def preflight_sample(
 
 @app.post("/api/fix")
 def fix_images(file: UploadFile | None = File(None), sample: str = Form(""),
-               min_dpi: float = Form(300)) -> Response:
-    """AI-upscale every image placed below `min_dpi` and return the fixed PDF."""
+               min_dpi: float = Form(300), bleed_mm: float = Form(3)) -> Response:
+    """AI-upscale every image placed below `min_dpi`, add missing bleed, and return the fixed PDF."""
     import json
 
     import pymupdf
@@ -135,9 +135,11 @@ def fix_images(file: UploadFile | None = File(None), sample: str = Form(""),
         raise HTTPException(400, "Send a file or a sample name.")
     doc = pymupdf.open(stream=data, filetype="pdf")
     fixes = upscale.fix_low_res(doc, below_dpi=min_dpi, target_dpi=min_dpi)
+    doc, bleed_fixes = bleed.fix_bleed(doc, bleed_mm=bleed_mm)
     out = doc.tobytes(garbage=3, deflate=True)
     summary = [{"page": f.page, "dpi_before": f.dpi_before, "dpi_after": f.dpi_after, "skipped": f.skipped}
                for f in fixes]
+    summary += [{"page": f.page, "bleed_mm": f.bleed_after_mm, "method": f.method} for f in bleed_fixes]
     stem = name[:-4] if name.lower().endswith(".pdf") else name
     return Response(out, media_type="application/pdf", headers={
         "Content-Disposition": f'attachment; filename="{stem}_fixed.pdf"',

@@ -19,7 +19,7 @@ from pathlib import Path
 import numpy as np
 import pymupdf
 
-from . import ink, safezone
+from . import bleed, ink, safezone
 
 PT_PER_MM = 72 / 25.4
 BLEED_TOLERANCE_MM = 0.05
@@ -141,6 +141,8 @@ def check_images(doc: pymupdf.Document, page: pymupdf.Page, profile: Profile) ->
     pno = page.number + 1
     issues: list[Issue] = []
     for info in page.get_image_info(xrefs=True):
+        if bleed.is_generated(doc, info["xref"]):
+            continue
         a, b, c, d, _, _ = info["transform"]
         # Placed size in points, from the image's transform (handles scaling and rotation).
         w_pt, h_pt = math.hypot(a, b), math.hypot(c, d)

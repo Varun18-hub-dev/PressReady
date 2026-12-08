@@ -238,8 +238,8 @@ function render() {
         <div class="meta">${r.pages} page${r.pages === 1 ? "" : "s"} · checked in ${r.elapsed_ms} ms ·
           ink ≤ ${p.tac_limit_pct}% · bleed ${p.bleed_mm} mm · images ≥ ${p.min_dpi_warn} dpi (hard min ${p.min_dpi_error}) ·
           <button class="dl" id="dl">download JSON</button>
-          ${r.issues.some(i => i.check === "image-resolution")
-            ? `· <button class="dl" id="fix">AI-fix low-res images → PDF</button>` : ""}</div>
+          ${r.issues.some(i => i.check === "image-resolution" || i.check === "bleed")
+            ? `· <button class="dl" id="fix">AI-fix images &amp; bleed → PDF</button>` : ""}</div>
       </div>
       <div class="issues">${issues}</div>
     </div>
@@ -271,6 +271,7 @@ function render() {
     fixBtn.disabled = true; fixBtn.textContent = "upscaling…";
     const form = new FormData();
     form.append("min_dpi", settings.min_dpi[0].value);
+    form.append("bleed_mm", settings.bleed_mm[0].value);
     if (current.kind === "file") form.append("file", current.file); else form.append("sample", current.name);
     try {
       const res = await fetch("/api/fix", {method: "POST", body: form});
@@ -279,7 +280,8 @@ function render() {
       const name = (res.headers.get("Content-Disposition").match(/filename="(.+)"/) || [])[1] || "fixed.pdf";
       const a = document.createElement("a");
       a.href = URL.createObjectURL(await res.blob()); a.download = name; a.click();
-      fixBtn.textContent = "fixed: " + fixes.map(f => `${f.dpi_before}→${f.dpi_after} dpi`).join(", ");
+      fixBtn.textContent = "fixed: " + fixes.map(f => f.method ? `p${f.page} bleed ${f.bleed_mm} mm (${f.method})`
+                                                            : `${f.dpi_before}→${f.dpi_after} dpi`).join(", ");
     } catch (err) { fixBtn.textContent = "fix failed: " + err.message; }
   };
   $("#dl").onclick = () => {

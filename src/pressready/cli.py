@@ -31,7 +31,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="keep text and QR codes this far inside the trim")
     p.add_argument("--no-ocr", action="store_true", help="skip looking for text inside images")
     p.add_argument("--fix", type=Path, metavar="OUT.pdf",
-                   help="AI-upscale low-res images, save the fixed PDF here, then check it")
+                   help="fix low-res images (AI upscaling) and missing bleed (Stable Diffusion), save here, then check it")
     p.add_argument("--no-color", action="store_true")
     return p
 
@@ -39,13 +39,16 @@ def build_parser() -> argparse.ArgumentParser:
 def _fix(src: Path, out: Path, profile: Profile) -> None:
     import pymupdf
 
-    from . import upscale
+    from . import bleed, upscale
 
     doc = pymupdf.open(src)
     for f in upscale.fix_low_res(doc, below_dpi=profile.min_dpi_warn, target_dpi=profile.min_dpi_warn):
         what = f"skipped ({f.skipped})" if f.skipped else f"{f.dpi_before} → {f.dpi_after} dpi " \
             f"({f.pixels_before[0]}×{f.pixels_before[1]} → {f.pixels_after[0]}×{f.pixels_after[1]} px)"
         print(f"FIX   p{f.page:<3} image-resolution  AI upscale: {what}")
+    doc, fixes = bleed.fix_bleed(doc, bleed_mm=profile.bleed_mm)
+    for f in fixes:
+        print(f"FIX   p{f.page:<3} bleed             {f.bleed_before_mm:.1f} → {f.bleed_after_mm:.1f} mm ({f.method})")
     doc.save(out, garbage=3, deflate=True)
     print(f"Saved {out}; checking the fixed file:\n")
 

@@ -24,6 +24,8 @@ from functools import lru_cache
 import numpy as np
 import pymupdf
 
+from .bleed import is_generated
+
 PT_PER_MM = 72 / 25.4
 
 
@@ -77,7 +79,9 @@ def image_text(page: pymupdf.Page, dpi: int = 150, min_conf: float = 0.6) -> lis
     import cv2
 
     border = 24                                   # px of padding added around each crop
-    for info in page.get_image_info():
+    for info in page.get_image_info(xrefs=True):
+        if is_generated(page.parent, info["xref"]):
+            continue
         img_rect = pymupdf.Rect(info["bbox"]) & page.rect
         key = tuple(round(v, 1) for v in img_rect)
         if img_rect.is_empty or img_rect.width < 20 or img_rect.height < 8 or key in seen:
@@ -174,7 +178,9 @@ def qr_codes(page: pymupdf.Page, dpi: int = 200) -> list[Item]:
         q = quad * 72.0 / dpi
         found.append(pymupdf.Rect(q[:, 0].min(), q[:, 1].min(), q[:, 0].max(), q[:, 1].max()))
     hi, pad = 300, 32
-    for info in page.get_image_info():
+    for info in page.get_image_info(xrefs=True):
+        if is_generated(page.parent, info["xref"]):
+            continue
         clip = (pymupdf.Rect(info["bbox"]) + (-6, -6, 6, 6)) & page.rect
         if clip.is_empty or clip.width < 20 or clip.height < 20:
             continue
