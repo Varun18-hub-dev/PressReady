@@ -21,7 +21,10 @@ import numpy as np
 import pymupdf
 
 SD_MODEL = os.environ.get("PRESSREADY_SD_MODEL", "stable-diffusion-v1-5/stable-diffusion-inpainting")
-SD_PROMPT = os.environ.get("PRESSREADY_SD_PROMPT", "seamless continuation of the surrounding image, same colors and texture")
+SD_UNET = os.environ.get("PRESSREADY_SD_UNET", "")   # folder with a fine-tuned UNet, if any
+# The fine-tuned UNet was trained with an empty prompt; the stock model gets a descriptive one.
+SD_PROMPT = os.environ.get("PRESSREADY_SD_PROMPT",
+                           "" if SD_UNET else "seamless continuation of the surrounding image, same colors and texture")
 SD_NEGATIVE = "text, letters, watermark, logo, border, frame, new objects"
 SD_STEPS = 25
 SD_GUIDANCE = 3.0
@@ -43,8 +46,12 @@ def _pipe():
         return None
     if not torch.cuda.is_available():
         return None
+    extra = {}
+    if SD_UNET:  # our fine-tuned UNet (training/finetune_sd_bleed.py)
+        from diffusers import UNet2DConditionModel
+        extra["unet"] = UNet2DConditionModel.from_pretrained(SD_UNET, torch_dtype=torch.float16)
     pipe = AutoPipelineForInpainting.from_pretrained(SD_MODEL, torch_dtype=torch.float16, variant="fp16",
-                                                     safety_checker=None, requires_safety_checker=False)
+                                                     safety_checker=None, requires_safety_checker=False, **extra)
     pipe.set_progress_bar_config(disable=True)
     return pipe.to("cuda")
 
